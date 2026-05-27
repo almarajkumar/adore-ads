@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:padding="16dp">
+
+    <TextView
+        android:id="@+id/explainer"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_alignParentTop="true"
+        android:text="Collapsible banner — known limitation in ads-mobile-sdk:1.0.1.\n\nThe collapsible flag is sent with the request, but AdMob's serving stack currently returns a flat banner for next-gen requests. The legacy :ads module returns collapsible MREC reliably on the same ad unit / device, so apps that need this format should keep collapsible placements on :ads for now.\n\nThe banner below is a standard adaptive banner."
+        android:textSize="13sp"
+        android:padding="8dp" />
+
+    <!-- Banner anchored at bottom of screen (typical "BOTTOM" anchor pattern). -->
+    <FrameLayout
+        android:id="@+id/collapsible_banner_container"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_alignParentBottom="true"
+        android:minHeight="50dp" />
+
+</RelativeLayout>

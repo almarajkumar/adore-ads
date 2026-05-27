@@ -1,0 +1,107 @@
+plugins {
+    id 'com.android.library'
+    id 'org.jetbrains.kotlin.android'
+    id 'maven-publish'
+}
+
+android {
+    namespace 'com.adoreapps.ai.ads.nextgen'
+    compileSdk 35
+
+    defaultConfig {
+        minSdk 24
+        consumerProguardFiles "consumer-rules.pro"
+    }
+
+    // ads-mobile-sdk:1.0.1 bundles the legacy `com.google.android.gms.ads.*`
+    // mediation contract classes inline. The standalone `play-services-ads-api`
+    // artifact (pulled transitively by mediation adapters and by `play-services-ads`)
+    // contains the same classes, which causes "Duplicate class" errors at app
+    // dex time. Excluding it leaves `ads-mobile-sdk`'s bundled copies as the
+    // single source of truth — verified to compile with the next-gen SDK 1.0.1.
+    configurations.configureEach {
+        exclude group: 'com.google.android.gms', module: 'play-services-ads-api'
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_11
+        targetCompatibility JavaVersion.VERSION_11
+    }
+    kotlinOptions {
+        jvmTarget = '11'
+    }
+}
+
+android.publishing {
+    singleVariant("release") {
+        withSourcesJar()
+    }
+}
+
+afterEvaluate {
+    publishing {
+        publications {
+            release(MavenPublication) {
+                from components.findByName("release")
+                groupId = 'com.adoreapps.ai'
+                artifactId = 'ads-nextgen'
+                version = '1.0.0'
+
+                pom {
+                    name = 'Adore Ads Next-Gen'
+                    description = 'AdMob-only Android ad library on top of the GMA Next-Gen SDK. Same facade as :ads, no third-party mediation.'
+                }
+            }
+        }
+        repositories {
+            maven {
+                name = "GitHubPackages"
+                url = uri("https://maven.pkg.github.com/${findProperty('gpr.owner') ?: System.getenv('GITHUB_OWNER') ?: 'almarajkumar'}/adore-ads")
+                credentials {
+                    username = findProperty("gpr.user") ?: System.getenv("GITHUB_USERNAME")
+                    password = findProperty("gpr.key") ?: System.getenv("GITHUB_TOKEN")
+                }
+            }
+        }
+    }
+}
+
+dependencies {
+    api project(':ads-core')
+
+    api 'androidx.appcompat:appcompat:1.7.1'
+    api 'androidx.lifecycle:lifecycle-process:2.10.0'
+
+    // GMA Next-Gen SDK
+    api 'com.google.android.libraries.ads.mobile.sdk:ads-mobile-sdk:1.0.1'
+
+    // Coroutines — next-gen SDK init must run on a background thread.
+    api 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.1'
+
+    // ---------------------------------------------------------------
+    // Mediation adapters (per next-gen "Choose Networks" docs).
+    // Versions follow the existing :ads module — these target the
+    // legacy GMA SDK; expect transitive `play-services-ads` and
+    // possible class conflicts with the next-gen SDK at runtime.
+    // ---------------------------------------------------------------
+    api 'com.google.ads.mediation:applovin:13.6.2.0'
+    api 'com.google.ads.mediation:inmobi:11.2.0.0'
+    api 'com.google.ads.mediation:ironsource:9.4.0.0'
+    api 'com.google.ads.mediation:vungle:7.7.2.0'           // Liftoff Monetize
+    api 'com.google.ads.mediation:facebook:6.21.0.2'         // Meta Audience Network
+    api 'com.google.ads.mediation:mintegral:17.1.41.0'
+    api 'com.google.ads.mediation:pangle:8.0.0.4.0'
+    api 'com.unity3d.ads:unity-ads:4.16.5'
+    api 'com.google.ads.mediation:unity:4.17.0.0'
+    api 'com.facebook.android:audience-network-sdk:6.21.0'   // pulled by :facebook adapter, declared explicit
+}

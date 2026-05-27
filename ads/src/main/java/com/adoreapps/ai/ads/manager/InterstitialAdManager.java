@@ -24,6 +24,7 @@ import com.google.android.gms.ads.interstitial.InterstitialAd;
 import java.util.ArrayList;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 public class InterstitialAdManager {
 
@@ -91,9 +92,63 @@ public class InterstitialAdManager {
     }
 
     /**
+     * Returns the live {@link PlacementConfig} for the given placement key — the
+     * same instance the manager uses internally, with any Remote Config override
+     * already applied. Returns {@code null} if not registered.
+     * @since 1.5.19
+     */
+    public PlacementConfig getPlacementConfig(String key) {
+        return key == null ? null : placementConfigMap.get(key);
+    }
+
+    /**
+     * Wraps an AdFinished callback so that across the entire lifetime of a single
+     * loadAndShowByPlacement() invocation, at most ONE of {onAdFinished, onAdFailed}
+     * ever fires, and it fires AT MOST ONCE. After the first invocation of either
+     * method, both become no-ops.
+     *
+     * Why this is needed: loadAndShowByPlacement walks several async paths
+     * (preload cache hit, fresh load with floor backups, default-pool fallback,
+     * loading-dialog timeout). In races — for example, the placement load fails
+     * (which triggers one terminal callback), then the default-pool fallback
+     * shows and the user dismisses it (which triggers another) — the unguarded
+     * raw callback would fire twice. Host activities then double-launch the next
+     * screen on splash, double-toast on inline placements, etc.
+     *
+     * Also null-tolerant: a null delegate becomes a no-op so internal call sites
+     * don't have to null-check.
+     */
+    private static AdFinished wrapOneShot(final AdFinished delegate) {
+        final AtomicBoolean fired = new AtomicBoolean(false);
+        return new AdFinished() {
+            @Override
+            public void onAdFinished() {
+                if (fired.compareAndSet(false, true) && delegate != null) {
+                    delegate.onAdFinished();
+                }
+            }
+            @Override
+            public void onAdFailed() {
+                if (fired.compareAndSet(false, true) && delegate != null) {
+                    delegate.onAdFailed();
+                }
+            }
+        };
+    }
+
+    /**
      * Load and show an interstitial ad by placement key (registered via addPlacement or config).
      */
-    public void loadAndShowByPlacement(Activity activity, String placementKey, AdFinished adFinished) {
+    public void loadAndShowByPlacement(Activity activity, String placementKey, AdFinished rawCallback) {
+        // One-shot guard. Every internal reference to `adFinished` below this point
+        // (early returns, preload cache hit, recursive backup load, fallback dismiss,
+        // loading-dialog timeout, etc.) resolves to this final local, so the host's
+        // callback can never be invoked more than once per call. See wrapOneShot
+        // doc above for the failure modes this protects against. The original
+        // parameter is renamed to `rawCallback` because lambdas inside this method
+        // capture `adFinished`, which requires it to be effectively final.
+        final AdFinished adFinished = wrapOneShot(rawCallback);
+
         AdUnitsConfig config = interstitialAdMap.get(placementKey);
         if (config == null || config.adUnitIds.isEmpty()) {
             FirebaseAnalyticsEvents.getInstance().logShowBlocked(activity, placementKey,
@@ -113,7 +168,12 @@ public class InterstitialAdManager {
             adFinished.onAdFinished();
             return;
         }
-        if (isInCooldown(activity)) {
+        // Cooldown check — placements with bypassCooldownCheck=true (e.g. splash) skip
+        // this gate so a leftover cooldown from a previous session can't block them,
+        // but the post-show cooldown is still applied normally below.
+        PlacementConfig pcCheck = placementConfigMap.get(placementKey);
+        boolean bypassCooldownCheck = pcCheck != null && pcCheck.isBypassCooldownCheck();
+        if (!bypassCooldownCheck && isInCooldown(activity)) {
             FirebaseAnalyticsEvents.getInstance().logShowBlocked(activity, placementKey,
                     AdType.INTERSTITIAL, "cooldown");
             adFinished.onAdFinished();

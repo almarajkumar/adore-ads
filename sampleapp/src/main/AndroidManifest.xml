@@ -33,6 +33,7 @@
 
         <activity android:name=".MainActivity" />
         <activity android:name=".RewardActivity" />
+        <activity android:name=".CollapsibleBannerActivity" />
 
     </application>
 </manifest>

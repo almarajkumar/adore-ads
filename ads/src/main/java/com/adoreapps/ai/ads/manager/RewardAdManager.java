@@ -99,6 +99,16 @@ public class RewardAdManager {
     }
 
     /**
+     * Returns the live {@link PlacementConfig} for the given placement key — the
+     * same instance the manager uses internally, with any Remote Config override
+     * already applied. Returns {@code null} if not registered.
+     * @since 1.5.19
+     */
+    public PlacementConfig getPlacementConfig(String key) {
+        return key == null ? null : placementConfigMap.get(key);
+    }
+
+    /**
      * Load and show a reward ad by placement key (registered via addPlacement or config).
      */
     public void loadAndShowByPlacement(Activity activity, String placementKey, AdFinished adFinished) {

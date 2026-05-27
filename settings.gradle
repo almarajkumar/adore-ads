@@ -14,9 +14,13 @@ dependencyResolutionManagement {
         // Mediation repos
         maven { url = uri("https://dl-maven-android.mintegral.com/repository/mbridge_android_sdk_oversea") }
         maven { url = uri("https://artifact.bytedance.com/repository/pangle/") }
+        maven { url = uri("https://android-sdk.is.com/") } // ironSource
     }
 }
 
 rootProject.name = "adore-ads"
 include ':ads'
+include ':ads-core'
+include ':ads-nextgen'
 include ':sampleapp'
+include ':sampleapp-nextgen'

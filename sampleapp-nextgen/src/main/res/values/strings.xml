@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">AdoreAds Next-Gen Sample</string>
+    <string name="reward_earned">Reward earned: %1$d %2$s</string>
+</resources>

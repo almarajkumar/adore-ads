@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Inflated by FullScreenNativeAdActivity. Asset binding is done in code
+  against these IDs (no NativeAdView in next-gen — apps call
+  performClick / recordImpression directly).
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:padding="20dp"
+    android:gravity="center"
+    android:background="#000000">
+
+    <ImageView
+        android:id="@+id/ad_app_icon"
+        android:layout_width="80dp"
+        android:layout_height="80dp"
+        android:contentDescription="ad icon"
+        android:scaleType="fitCenter"
+        android:layout_marginTop="40dp"
+        android:layout_marginBottom="16dp" />
+
+    <TextView
+        android:id="@+id/ad_headline"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center"
+        android:textColor="#FFFFFF"
+        android:textSize="22sp"
+        android:textStyle="bold"
+        android:maxLines="2"
+        android:ellipsize="end" />
+
+    <TextView
+        android:id="@+id/ad_advertiser"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center"
+        android:textColor="#AAAAAA"
+        android:textSize="13sp"
+        android:layout_marginTop="4dp"
+        android:maxLines="1" />
+
+    <TextView
+        android:id="@+id/ad_body"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center"
+        android:textColor="#CCCCCC"
+        android:textSize="15sp"
+        android:layout_marginTop="20dp"
+        android:maxLines="4"
+        android:ellipsize="end" />
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1" />
+
+    <TextView
+        android:id="@+id/ad_call_to_action"
+        android:layout_width="match_parent"
+        android:layout_height="56dp"
+        android:gravity="center"
+        android:background="@drawable/nextgen_cta_button_bg"
+        android:textColor="#FFFFFF"
+        android:textSize="16sp"
+        android:textStyle="bold"
+        android:textAllCaps="false"
+        android:layout_marginBottom="32dp" />
+
+</LinearLayout>

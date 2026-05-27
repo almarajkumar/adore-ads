@@ -32,7 +32,9 @@ public class FirebaseAnalyticsEvents {
     }
 
     public void init(Context context) {
-        this.context = context;
+        // Always keep the Application context so getInstance() can survive
+        // Activity restarts and host apps that don't extend AdoreAppsAdsApplication.
+        this.context = context != null ? context.getApplicationContext() : null;
         if (facebookEnabled) {
             try {
                 appEventsLogger = AppEventsLogger.newLogger(context);
@@ -40,6 +42,38 @@ public class FirebaseAnalyticsEvents {
                 Log.w("FirebaseAnalyticsEvents", "Facebook SDK init failed: " + e.getMessage());
                 appEventsLogger = null;
             }
+        }
+    }
+
+    /**
+     * Centralized null-safe access to {@link FirebaseAnalytics}. Returns {@code null}
+     * (and logs once) when either the analytics helper was never initialized OR the
+     * host app's FirebaseApp isn't configured. Every {@code logEvent}/etc. caller
+     * routes through this — callers are written defensively as
+     * {@code FirebaseAnalytics fa = firebaseSafe(); if (fa != null) fa.logEvent(...)}.
+     *
+     * <p>Why: prior to v1.5.35 the library's analytics helper assumed
+     * {@link #init(Context)} would always be called by the host's Application class
+     * (AdoreAppsAdsApplication did this; custom Application classes typically
+     * didn't). Host apps with a custom Application crashed in
+     * {@code FirebaseAnalytics.getInstance(null)} on the first logEvent. The
+     * automatic init was added in {@code AdoreAds.init} in the same release, but
+     * this guard remains as a safety net for any edge case where the Context still
+     * isn't available (e.g. tests, weird init orders).
+     */
+    private FirebaseAnalytics firebaseSafe() {
+        Context ctx = context;
+        if (ctx == null) {
+            Log.w("FirebaseAnalyticsEvents",
+                    "Analytics helper not initialized — call AdoreAds.init(application, config) before logging events. Skipping event.");
+            return null;
+        }
+        try {
+            return FirebaseAnalytics.getInstance(ctx);
+        } catch (Exception e) {
+            Log.w("FirebaseAnalyticsEvents",
+                    "FirebaseAnalytics.getInstance() threw — likely FirebaseApp not initialized for this package: " + e);
+            return null;
         }
     }
 
@@ -84,11 +118,11 @@ public class FirebaseAnalyticsEvents {
         Bundle bundle = new Bundle();
         bundle.putString(FirebaseAnalytics.Param.SCREEN_NAME, screenName);
         Log.i("picshiner_analytics_event", "Event: " + eventName);
-        FirebaseAnalytics.getInstance(context).logEvent(eventName, bundle);
+        { FirebaseAnalytics __fa = firebaseSafe(); if (__fa != null) __fa.logEvent(eventName, bundle); }
     }
 
     public void logEvent(String eventName) {
-        FirebaseAnalytics.getInstance(context).logEvent(eventName, null);
+        { FirebaseAnalytics __fa = firebaseSafe(); if (__fa != null) __fa.logEvent(eventName, null); }
         logFbEvent(eventName);
     }
 
@@ -97,7 +131,7 @@ public class FirebaseAnalyticsEvents {
         bundle.putString(FirebaseAnalytics.Param.AD_FORMAT, adType);
         bundle.putString(FirebaseAnalytics.Param.AD_SOURCE, "admob");
         bundle.putString(FirebaseAnalytics.Param.AD_UNIT_NAME, adUnitId);
-        FirebaseAnalytics.getInstance(context).logEvent(event, bundle);
+        { FirebaseAnalytics __fa = firebaseSafe(); if (__fa != null) __fa.logEvent(event, bundle); }
 
         Bundle fbBundle = new Bundle();
         fbBundle.putString(AppEventsConstants.EVENT_PARAM_AD_TYPE, adType);
@@ -110,7 +144,7 @@ public class FirebaseAnalyticsEvents {
         Bundle bundle = new Bundle();
         bundle.putString(FirebaseAnalytics.Param.ITEM_NAME, toolName);
         bundle.putString(FirebaseAnalytics.Param.ITEM_ID, toolItem);
-        FirebaseAnalytics.getInstance(context).logEvent("select_feature", bundle);
+        { FirebaseAnalytics __fa = firebaseSafe(); if (__fa != null) __fa.logEvent("select_feature", bundle); }
 
         Bundle fbBundle = new Bundle();
         fbBundle.putString(AppEventsConstants.EVENT_PARAM_CONTENT, toolName);
@@ -160,8 +194,8 @@ public class FirebaseAnalyticsEvents {
         params.putString("ad_format", adType.toString());
         params.putString("ad_source", adSource);
 
-        FirebaseAnalytics.getInstance(context).logEvent("paid_ad_impression_value", params);
-        FirebaseAnalytics.getInstance(context).logEvent("paid_ad_impression", params);
+        { FirebaseAnalytics __fa = firebaseSafe(); if (__fa != null) __fa.logEvent("paid_ad_impression_value", params); }
+        { FirebaseAnalytics __fa = firebaseSafe(); if (__fa != null) __fa.logEvent("paid_ad_impression", params); }
 
         Bundle fbParams = new Bundle();
         fbParams.putString(AppEventsConstants.EVENT_PARAM_CURRENCY, "USD");
@@ -183,8 +217,8 @@ public class FirebaseAnalyticsEvents {
         params.putString("network", network);
         params.putString("ad_format", adType.toString());
         logAdImpression(network, adUnitId, adType.toString());
-        FirebaseAnalytics.getInstance(context).logEvent("track_ad_impression", params);
-        FirebaseAnalytics.getInstance(context).logEvent("ad_impression_custom", params);
+        { FirebaseAnalytics __fa = firebaseSafe(); if (__fa != null) __fa.logEvent("track_ad_impression", params); }
+        { FirebaseAnalytics __fa = firebaseSafe(); if (__fa != null) __fa.logEvent("ad_impression_custom", params); }
         logFbEvent("ad_impression_custom", params);
     }
 
@@ -211,7 +245,7 @@ public class FirebaseAnalyticsEvents {
         bundle.putBoolean("network_status", NetworkUtils.isNetworkAvailable(context));
         bundle.putString("ad_format", adType.toString());
 
-        FirebaseAnalytics.getInstance(context).logEvent("track_ad_request", bundle);
+        { FirebaseAnalytics __fa = firebaseSafe(); if (__fa != null) __fa.logEvent("track_ad_request", bundle); }
         logFbEvent("track_ad_request", bundle);
     }
 
@@ -240,7 +274,7 @@ public class FirebaseAnalyticsEvents {
                             adPlatform, logAdUnit(adUnitId), adType.toString()));
         }
 
-        FirebaseAnalytics.getInstance(context).logEvent("track_ad_matched_request", bundle);
+        { FirebaseAnalytics __fa = firebaseSafe(); if (__fa != null) __fa.logEvent("track_ad_matched_request", bundle); }
         logFbEvent("track_ad_matched_request", bundle);
     }
 
@@ -263,7 +297,7 @@ public class FirebaseAnalyticsEvents {
         bundle.putString("ad_source", adValue.getNetworkName());
         bundle.putString("ad_source_unit_id", adValue.getNetworkPlacement());
 
-        FirebaseAnalytics.getInstance(context).logEvent("track_ad_matched_request", bundle);
+        { FirebaseAnalytics __fa = firebaseSafe(); if (__fa != null) __fa.logEvent("track_ad_matched_request", bundle); }
     }
 
     public void logClickAdsEvent(Context context, String adUnitId) {
@@ -272,7 +306,7 @@ public class FirebaseAnalyticsEvents {
 
         Bundle bundle = new Bundle();
         bundle.putString("ad_unit_id", adUnitId);
-        FirebaseAnalytics.getInstance(context).logEvent("event_user_click_ads", bundle);
+        { FirebaseAnalytics __fa = firebaseSafe(); if (__fa != null) __fa.logEvent("event_user_click_ads", bundle); }
         logFbEvent("event_user_click_ads", bundle);
     }
 
@@ -309,7 +343,7 @@ public class FirebaseAnalyticsEvents {
         if (ctx != null) {
             FirebaseAnalytics.getInstance(ctx).logEvent("ad_show_failed", bundle);
         } else if (context != null) {
-            FirebaseAnalytics.getInstance(context).logEvent("ad_show_failed", bundle);
+            { FirebaseAnalytics __fa = firebaseSafe(); if (__fa != null) __fa.logEvent("ad_show_failed", bundle); }
         }
     }
 

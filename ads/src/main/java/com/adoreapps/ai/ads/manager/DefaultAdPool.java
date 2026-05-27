@@ -20,6 +20,10 @@ import com.adoreapps.ai.ads.billing.PurchaseManager;
 import com.adoreapps.ai.ads.settings.AdConstants;
 import com.adoreapps.ai.ads.settings.AdSettingsStore;
 import com.adoreapps.ai.ads.settings.AdsConfig;
+import com.google.android.gms.ads.AdListener;
+import com.google.android.gms.ads.AdRequest;
+import com.google.android.gms.ads.AdSize;
+import com.google.android.gms.ads.AdView;
 import com.google.android.gms.ads.LoadAdError;
 import com.google.android.gms.ads.interstitial.InterstitialAd;
 import com.google.android.gms.ads.nativead.NativeAd;
@@ -78,6 +82,20 @@ public class DefaultAdPool {
     private volatile boolean rewardLoading;
     private int rewardRetryCount = 0;
 
+    // =========================================================
+    // BANNER (v1.5.47)
+    // =========================================================
+    // Pre-warmed AdView instances bound to the default banner ad unit. Unlike
+    // native/interstitial/reward — which are stateless ad objects — banners
+    // are Views tied to a specific size, so the pool is fixed at
+    // BannerSize.ADAPTIVE (the slim 50dp anchored banner most apps use as a
+    // bottom-of-screen ad). Apps wanting an ADAPTIVE_LARGE default banner
+    // should override via the per-placement preload paths instead.
+    private final List<AdView> cachedBannerAds = new ArrayList<>();
+    private final List<Long> bannerLoadTimes = new ArrayList<>();
+    private volatile boolean bannerLoading;
+    private int bannerRetryCount = 0;
+
     private WeakReference<Activity> activityRef;
     private final Handler retryHandler = new Handler(Looper.getMainLooper());
 
@@ -97,6 +115,12 @@ public class DefaultAdPool {
         }
         if (settings.getBoolean("preload_default_reward", true)) {
             preloadReward(activity);
+        }
+        // v1.5.47 — preload the default banner ad unit as part of the global
+        // pool. Same gate pattern as the other formats; can be turned off via
+        // AdSettingsStore.setBoolean("preload_default_banner", false).
+        if (settings.getBoolean("preload_default_banner", true)) {
+            preloadBanner(activity);
         }
     }
 
@@ -408,6 +432,135 @@ public class DefaultAdPool {
         preloadReward(activity);
         Log.d(TAG, "Default reward consumed, remaining: " + cachedRewardAds.size());
         return ad;
+    }
+
+    // =========================================================
+    // BANNER — preload / get / replenish (v1.5.47)
+    // =========================================================
+
+    private String getBannerTestId() {
+        return AdsMobileAdsManager.getInstance().isUseTestAdIds()
+                ? AdConstants.TEST_BANNER_AD_ID : AdsConfig.bannerDefaultId;
+    }
+
+    /**
+     * Preload the default banner AdView at {@link BannerSize#ADAPTIVE} size
+     * using the configured default banner ad unit. Idempotent — bails out if
+     * already loading, pool is full, or the activity context is invalid.
+     */
+    public synchronized void preloadBanner(Activity activity) {
+        if (bannerLoading) return;
+        cleanExpiredBanners();
+        if (cachedBannerAds.size() >= AdConstants.POOL_MAX_CACHE_SIZE) return;
+        if (!canLoad(activity)) return;
+
+        final String adId = getBannerTestId();
+        if (adId == null || adId.isEmpty()) return;
+
+        bannerLoading = true;
+        Log.d(TAG, "Preloading default banner ("
+                + (cachedBannerAds.size() + 1) + "/" + AdConstants.POOL_MAX_CACHE_SIZE
+                + "): " + adId);
+
+        AdRequest request = AdsMobileAdsManager.getInstance().getAdRequest();
+        if (request == null) {
+            bannerLoading = false;
+            return;
+        }
+
+        final AdView adView = new AdView(activity);
+        adView.setAdUnitId(adId);
+        // Anchored adaptive at the device's display width — matches the
+        // common case (bottom-of-screen 50dp banner). Apps needing the larger
+        // ADAPTIVE_LARGE variant should preload via per-placement paths.
+        AdSize size = com.google.android.gms.ads.AdSize
+                .getCurrentOrientationAnchoredAdaptiveBannerAdSize(
+                        activity, getScreenWidthDp(activity));
+        adView.setAdSize(size);
+
+        adView.setAdListener(new AdListener() {
+            @Override
+            public void onAdLoaded() {
+                super.onAdLoaded();
+                synchronized (DefaultAdPool.this) {
+                    cachedBannerAds.add(adView);
+                    bannerLoadTimes.add(System.currentTimeMillis());
+                    bannerLoading = false;
+                    bannerRetryCount = 0;
+                    Log.d(TAG, "Default banner preloaded ("
+                            + cachedBannerAds.size() + "/"
+                            + AdConstants.POOL_MAX_CACHE_SIZE + ")");
+                }
+                if (cachedBannerAds.size() < AdConstants.POOL_MAX_CACHE_SIZE) {
+                    Activity a = getActivity();
+                    if (a != null) preloadBanner(a);
+                }
+            }
+
+            @Override
+            public void onAdFailedToLoad(@NonNull LoadAdError error) {
+                super.onAdFailedToLoad(error);
+                synchronized (DefaultAdPool.this) {
+                    bannerLoading = false;
+                }
+                try { adView.destroy(); } catch (Throwable ignored) {}
+                scheduleRetry(() -> {
+                    Activity a = getActivity();
+                    if (a != null) preloadBanner(a);
+                }, bannerRetryCount++);
+            }
+        });
+
+        adView.loadAd(request);
+    }
+
+    private static int getScreenWidthDp(Activity activity) {
+        android.util.DisplayMetrics dm = activity.getResources().getDisplayMetrics();
+        return (int) (dm.widthPixels / dm.density);
+    }
+
+    public synchronized boolean hasDefaultBanner() {
+        cleanExpiredBanners();
+        if (cachedBannerAds.isEmpty()) return false;
+        Activity activity = getActivity();
+        if (activity == null) return false;
+        return AdSettingsStore.getInstance(activity)
+                .getBoolean("preload_default_banner", true);
+    }
+
+    /**
+     * Consume the default banner AdView from the pool. Caller takes ownership
+     * — must detach from any parent before attach, and must call destroy()
+     * when the consuming screen finishes. The pool auto-replenishes after
+     * consumption.
+     */
+    @Nullable
+    public synchronized AdView consumeDefaultBannerAd(Activity activity) {
+        if (!canServe(activity)) return null;
+        if (!AdSettingsStore.getInstance(activity)
+                .getBoolean("preload_default_banner", true)) return null;
+        cleanExpiredBanners();
+
+        if (cachedBannerAds.isEmpty()) {
+            preloadBanner(activity);
+            return null;
+        }
+
+        AdView ad = cachedBannerAds.remove(0);
+        bannerLoadTimes.remove(0);
+        preloadBanner(activity);
+        Log.d(TAG, "Default banner consumed, remaining: " + cachedBannerAds.size());
+        return ad;
+    }
+
+    private void cleanExpiredBanners() {
+        for (int i = cachedBannerAds.size() - 1; i >= 0; i--) {
+            if (isExpired(bannerLoadTimes.get(i))) {
+                AdView v = cachedBannerAds.remove(i);
+                bannerLoadTimes.remove(i);
+                try { v.destroy(); } catch (Throwable ignored) {}
+            }
+        }
     }
 
     // =========================================================

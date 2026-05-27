@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@android:color/white">
+
+    <!-- Banner pinned to bottom — required for CollapsibleAnchor.BOTTOM
+         to expand upward over the content (per AdMob collapsible banner docs). -->
+    <FrameLayout
+        android:id="@+id/collapsible_banner_container"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_alignParentBottom="true" />
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:layout_above="@id/collapsible_banner_container">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="16dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Collapsible Banner Demo"
+                android:textSize="22sp"
+                android:textStyle="bold"
+                android:textColor="@android:color/black" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:textSize="14sp"
+                android:textColor="#444444"
+                android:text="The banner is anchored to the bottom of the screen.\n\n• On first impression it renders at an expanded size (e.g. MEDIUM_RECTANGLE), growing upward over this content.\n• Tap the close (X) button on the banner to collapse it back to the standard anchored size.\n• Subsequent ad refreshes use the collapsed size only.\n\nReference: developers.google.com/ad-manager/mobile-ads-sdk/android/banner/collapsible" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="24dp"
+                android:text="Validation checklist"
+                android:textSize="16sp"
+                android:textStyle="bold"
+                android:textColor="@android:color/black" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:textSize="14sp"
+                android:textColor="#444444"
+                android:text="1. Banner appears at the bottom of the screen.\n2. First load shows the expanded (collapsible) size.\n3. Close button (X) collapses it to the anchored height.\n4. Lifecycle pause/resume/destroy is wired via bindLifecycle." />
+
+        </LinearLayout>
+    </ScrollView>
+
+</RelativeLayout>

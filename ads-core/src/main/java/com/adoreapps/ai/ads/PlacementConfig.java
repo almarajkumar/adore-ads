@@ -1,0 +1,174 @@
+package com.adoreapps.ai.ads;
+
+import com.adoreapps.ai.ads.settings.CollapsibleAnchor;
+import com.adoreapps.ai.ads.settings.LoadMode;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Configuration for a single ad placement (native, interstitial, reward, or banner).
+ *
+ * <h3>Simple usage:</h3>
+ * <pre>
+ * new PlacementConfig(Arrays.asList("ca-app-pub-.../high"), true)
+ * </pre>
+ *
+ * <h3>Full configuration:</h3>
+ * <pre>
+ * new PlacementConfig.Builder()
+ *     .setAdUnitIds(Arrays.asList("high_floor", "low_floor"))
+ *     .setLoadMode(LoadMode.WATERFALL)
+ *     .setBackupNativePlacementKey("NATIVE_BACKUP")
+ *     .setBackupCountdownSeconds(5)
+ *     .setEnabled(true)
+ *     .build()
+ * </pre>
+ */
+public class PlacementConfig {
+    private List<String> adUnitIds;
+    private boolean enabled;
+    private final String viewEventName;
+    private final String clickEventName;
+
+    private LoadMode loadMode = LoadMode.WATERFALL;
+    private String backupNativePlacementKey = "";
+    private int backupCountdownSeconds = 5;
+
+    private int carouselSlideIntervalSeconds = 5;
+    private boolean carouselCircular = true;
+    private boolean carouselAutoRefreshEnabled = false;
+
+    private CollapsibleAnchor collapsibleAnchor = CollapsibleAnchor.NONE;
+
+    private String remoteEnabledKey = "";
+    private String remoteAdUnitsKey = "";
+
+    private boolean bypassCooldownCheck = false;
+
+    public PlacementConfig(List<String> adUnitIds, boolean enabled,
+                           String viewEventName, String clickEventName) {
+        this.adUnitIds = adUnitIds != null ? new ArrayList<>(adUnitIds) : new ArrayList<>();
+        this.enabled = enabled;
+        this.viewEventName = viewEventName;
+        this.clickEventName = clickEventName;
+    }
+
+    public PlacementConfig(List<String> adUnitIds, boolean enabled) {
+        this(adUnitIds, enabled, "", "");
+    }
+
+    public PlacementConfig(List<String> adUnitIds) {
+        this(adUnitIds, true, "", "");
+    }
+
+    private PlacementConfig(Builder b) {
+        this.adUnitIds = b.adUnitIds != null ? new ArrayList<>(b.adUnitIds) : new ArrayList<>();
+        this.enabled = b.enabled;
+        this.viewEventName = b.viewEventName;
+        this.clickEventName = b.clickEventName;
+        this.loadMode = b.loadMode != null ? b.loadMode : LoadMode.WATERFALL;
+        this.backupNativePlacementKey = b.backupNativePlacementKey != null ? b.backupNativePlacementKey : "";
+        this.backupCountdownSeconds = b.backupCountdownSeconds;
+        this.carouselSlideIntervalSeconds = b.carouselSlideIntervalSeconds;
+        this.carouselCircular = b.carouselCircular;
+        this.carouselAutoRefreshEnabled = b.carouselAutoRefreshEnabled;
+        this.collapsibleAnchor = b.collapsibleAnchor != null ? b.collapsibleAnchor : CollapsibleAnchor.NONE;
+        this.remoteEnabledKey = b.remoteEnabledKey != null ? b.remoteEnabledKey : "";
+        this.remoteAdUnitsKey = b.remoteAdUnitsKey != null ? b.remoteAdUnitsKey : "";
+        this.bypassCooldownCheck = b.bypassCooldownCheck;
+    }
+
+    public List<String> getAdUnitIds() { return adUnitIds; }
+    public boolean isEnabled() { return enabled; }
+    public String getViewEventName() { return viewEventName; }
+    public String getClickEventName() { return clickEventName; }
+    public LoadMode getLoadMode() { return loadMode; }
+    public String getBackupNativePlacementKey() { return backupNativePlacementKey; }
+    public int getBackupCountdownSeconds() { return backupCountdownSeconds; }
+    public int getCarouselSlideIntervalSeconds() { return carouselSlideIntervalSeconds; }
+    public boolean isCarouselCircular() { return carouselCircular; }
+    public boolean isCarouselAutoRefreshEnabled() { return carouselAutoRefreshEnabled; }
+    public CollapsibleAnchor getCollapsibleAnchor() { return collapsibleAnchor; }
+    public String getRemoteEnabledKey() { return remoteEnabledKey; }
+    public String getRemoteAdUnitsKey() { return remoteAdUnitsKey; }
+    public boolean hasRemoteEnabledKey() { return remoteEnabledKey != null && !remoteEnabledKey.isEmpty(); }
+    public boolean hasRemoteAdUnitsKey() { return remoteAdUnitsKey != null && !remoteAdUnitsKey.isEmpty(); }
+    public boolean isBypassCooldownCheck() { return bypassCooldownCheck; }
+
+    public boolean hasBackupNative() {
+        return backupNativePlacementKey != null && !backupNativePlacementKey.isEmpty();
+    }
+
+    public void setEnabled(boolean enabled) { this.enabled = enabled; }
+    public void setLoadMode(LoadMode loadMode) { this.loadMode = loadMode != null ? loadMode : LoadMode.WATERFALL; }
+    public void setBackupNativePlacementKey(String key) { this.backupNativePlacementKey = key != null ? key : ""; }
+    public void setBackupCountdownSeconds(int seconds) { this.backupCountdownSeconds = Math.max(0, seconds); }
+    public void setCarouselSlideIntervalSeconds(int seconds) { this.carouselSlideIntervalSeconds = Math.max(1, seconds); }
+    public void setCarouselCircular(boolean circular) { this.carouselCircular = circular; }
+    public void setCarouselAutoRefreshEnabled(boolean enabled) { this.carouselAutoRefreshEnabled = enabled; }
+    public void setCollapsibleAnchor(CollapsibleAnchor anchor) {
+        this.collapsibleAnchor = anchor != null ? anchor : CollapsibleAnchor.NONE;
+    }
+    public void setRemoteEnabledKey(String key) { this.remoteEnabledKey = key != null ? key : ""; }
+    public void setRemoteAdUnitsKey(String key) { this.remoteAdUnitsKey = key != null ? key : ""; }
+    public void setBypassCooldownCheck(boolean bypass) { this.bypassCooldownCheck = bypass; }
+
+    public void setAdUnitIds(List<String> ids) {
+        this.adUnitIds.clear();
+        if (ids != null) {
+            this.adUnitIds.addAll(ids);
+        }
+    }
+
+    public static class Builder {
+        private List<String> adUnitIds = new ArrayList<>();
+        private boolean enabled = true;
+        private String viewEventName = "";
+        private String clickEventName = "";
+        private LoadMode loadMode = LoadMode.WATERFALL;
+        private String backupNativePlacementKey = "";
+        private int backupCountdownSeconds = 5;
+        private int carouselSlideIntervalSeconds = 5;
+        private boolean carouselCircular = true;
+        private boolean carouselAutoRefreshEnabled = false;
+        private CollapsibleAnchor collapsibleAnchor = CollapsibleAnchor.NONE;
+        private String remoteEnabledKey = "";
+        private String remoteAdUnitsKey = "";
+        private boolean bypassCooldownCheck = false;
+
+        public Builder setAdUnitIds(List<String> ids) {
+            this.adUnitIds = ids != null ? new ArrayList<>(ids) : new ArrayList<>();
+            return this;
+        }
+        public Builder setEnabled(boolean enabled) { this.enabled = enabled; return this; }
+        public Builder setViewEventName(String name) { this.viewEventName = name != null ? name : ""; return this; }
+        public Builder setClickEventName(String name) { this.clickEventName = name != null ? name : ""; return this; }
+        public Builder setLoadMode(LoadMode mode) { this.loadMode = mode; return this; }
+        public Builder setBackupNativePlacementKey(String key) { this.backupNativePlacementKey = key; return this; }
+        public Builder setBackupCountdownSeconds(int seconds) { this.backupCountdownSeconds = seconds; return this; }
+        public Builder setCarouselSlideIntervalSeconds(int seconds) { this.carouselSlideIntervalSeconds = Math.max(1, seconds); return this; }
+        public Builder setCarouselCircular(boolean circular) { this.carouselCircular = circular; return this; }
+        public Builder setCarouselAutoRefreshEnabled(boolean enabled) { this.carouselAutoRefreshEnabled = enabled; return this; }
+        public Builder setCollapsibleAnchor(CollapsibleAnchor anchor) {
+            this.collapsibleAnchor = anchor != null ? anchor : CollapsibleAnchor.NONE;
+            return this;
+        }
+        public Builder setRemoteEnabledKey(String key) {
+            this.remoteEnabledKey = key != null ? key : "";
+            return this;
+        }
+        public Builder setRemoteAdUnitsKey(String key) {
+            this.remoteAdUnitsKey = key != null ? key : "";
+            return this;
+        }
+        public Builder setBypassCooldownCheck(boolean bypass) {
+            this.bypassCooldownCheck = bypass;
+            return this;
+        }
+
+        public PlacementConfig build() {
+            return new PlacementConfig(this);
+        }
+    }
+}

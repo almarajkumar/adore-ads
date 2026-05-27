@@ -12,6 +12,10 @@ import com.adoreapps.ai.ads.core.AdsMobileAdsManager;
 import com.adoreapps.ai.ads.settings.AdConstants;
 import com.adoreapps.ai.ads.wrapper.ApAdError;
 import com.adoreapps.ai.ads.wrapper.ApInterstitialAd;
+import com.google.android.gms.ads.AdListener;
+import com.google.android.gms.ads.AdRequest;
+import com.google.android.gms.ads.AdSize;
+import com.google.android.gms.ads.AdView;
 import com.google.android.gms.ads.LoadAdError;
 import com.google.android.gms.ads.appopen.AppOpenAd;
 import com.google.android.gms.ads.interstitial.InterstitialAd;
@@ -74,6 +78,9 @@ public class AdPreloadManager {
     private static final long INTERSTITIAL_TTL_MS = 60L * 60 * 1000;     // 60 min
     private static final long REWARD_TTL_MS = 60L * 60 * 1000;           // 60 min
     private static final long APP_OPEN_TTL_MS = 4L * 60 * 60 * 1000;     // 4 hours
+    // v1.5.43 — banner TTL kept conservative; banners are cheap to refresh and
+    // a stale-but-rendered banner still counts as inventory for AdMob policy.
+    private static final long BANNER_TTL_MS = 30L * 60 * 1000;           // 30 min
 
     // v1.5.6 — backoff for failing placements (manual preload)
     private final Map<String, Long> blockedUntilMs = new ConcurrentHashMap<>();
@@ -96,11 +103,22 @@ public class AdPreloadManager {
     private final Map<String, Queue<Holder<InterstitialAd>>> interstitialQueues = new ConcurrentHashMap<>();
     private final Map<String, Queue<Holder<RewardedAd>>> rewardQueues = new ConcurrentHashMap<>();
     private final Map<String, Queue<Holder<AppOpenAd>>> appOpenQueues = new ConcurrentHashMap<>();
+    // v1.5.43 — banner cache. Each Holder owns a fully-loaded AdView ready for
+    // direct attach into a container. Use Activity context that's long-lived
+    // (typically Home) to avoid the cached AdView becoming orphaned when the
+    // creating activity is destroyed before the placement is consumed.
+    private final Map<String, Queue<Holder<AdView>>> bannerQueues = new ConcurrentHashMap<>();
 
     // Placement key -> ad unit ID mapping (for replenish)
     private final Map<String, String> interstitialAdIds = new ConcurrentHashMap<>();
     private final Map<String, String> rewardAdIds = new ConcurrentHashMap<>();
     private final Map<String, String> appOpenAdIds = new ConcurrentHashMap<>();
+    // v1.5.43 — banner replenish metadata (size + collapsible anchor + activity ref)
+    private final Map<String, String> bannerAdIds = new ConcurrentHashMap<>();
+    private final Map<String, AdSize> bannerAdSizes = new ConcurrentHashMap<>();
+    private final Map<String, String> bannerCollapsible = new ConcurrentHashMap<>();
+    // Weak-ref the source Activity so destroyed hosts don't leak into the queue.
+    private final Map<String, java.lang.ref.WeakReference<Activity>> bannerActivities = new ConcurrentHashMap<>();
 
     // Per-placement buffer size
     private final Map<String, Integer> bufferSizes = new ConcurrentHashMap<>();
@@ -416,6 +434,154 @@ public class AdPreloadManager {
     }
 
     // =========================================================
+    // BANNER (v1.5.43)
+    // =========================================================
+
+    /**
+     * Start preloading a banner for the given placement.
+     *
+     * <p>The cached {@link AdView} is owned by the preloader and outlives
+     * the host activity; consume it via {@link #pollBanner(String)} when the
+     * destination screen renders. The library's {@code BannerAdManager}
+     * checks this cache first and falls back to a fresh load on miss.
+     *
+     * <p><b>Activity-context caveat:</b> the AdView is created with the
+     * activity passed here. If that activity is destroyed before the user
+     * navigates to the consuming screen, the cached AdView is invalidated
+     * (we weak-ref the host) and a fresh load fires at consume time.
+     * Prefer long-lived activities (Home) as the trigger site.
+     *
+     * @param activity            Long-lived host activity (Home recommended)
+     * @param placementKey        Placement key, e.g. {@code "ad_banner_edit_config"}
+     * @param adUnitId            Highest-floor ad unit ID for the placement
+     * @param adSize              Final size the consuming screen will render at
+     * @param collapsiblePosition {@code "top"}/{@code "bottom"} or null
+     * @param bufferSize          1–4 ads to keep cached
+     */
+    public synchronized void startBanner(Activity activity, String placementKey,
+                                         String adUnitId, AdSize adSize,
+                                         String collapsiblePosition, int bufferSize) {
+        if (activity == null || placementKey == null || adUnitId == null || adSize == null) return;
+        bannerAdIds.put(placementKey, adUnitId);
+        bannerAdSizes.put(placementKey, adSize);
+        if (collapsiblePosition != null && !collapsiblePosition.isEmpty()) {
+            bannerCollapsible.put(placementKey, collapsiblePosition);
+        } else {
+            bannerCollapsible.remove(placementKey);
+        }
+        bannerActivities.put(placementKey, new java.lang.ref.WeakReference<>(activity));
+        bufferSizes.put(placementKey, Math.max(1, Math.min(4, bufferSize)));
+        manualPreloadBanner(placementKey);
+    }
+
+    private void manualPreloadBanner(final String placementKey) {
+        final String backoffKey = "banner_" + placementKey;
+        if (!backoffAllowsRetry(backoffKey)) return;
+
+        java.lang.ref.WeakReference<Activity> ref = bannerActivities.get(placementKey);
+        final Activity activity = (ref != null) ? ref.get() : null;
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) {
+            // Host activity gone — purge metadata so a fresh startBanner is required.
+            bannerActivities.remove(placementKey);
+            return;
+        }
+
+        Queue<Holder<AdView>> queue = bannerQueues.get(placementKey);
+        if (queue == null) {
+            queue = new ConcurrentLinkedQueue<>();
+            bannerQueues.put(placementKey, queue);
+        }
+        final Queue<Holder<AdView>> finalQueue = queue;
+        final int target = bufferSizes.getOrDefault(placementKey, 1);
+        dropExpiredBanners(finalQueue);
+        if (finalQueue.size() >= target) return;
+        if (Boolean.TRUE.equals(loading.get(backoffKey))) return;
+        loading.put(backoffKey, true);
+
+        final String adUnitId = bannerAdIds.get(placementKey);
+        final AdSize adSize = bannerAdSizes.get(placementKey);
+        final String collapsiblePosition = bannerCollapsible.get(placementKey);
+        if (adUnitId == null || adSize == null) {
+            loading.put(backoffKey, false);
+            return;
+        }
+
+        AdRequest request = AdsMobileAdsManager.getInstance().getAdRequest(collapsiblePosition);
+        if (request == null) {
+            loading.put(backoffKey, false);
+            return;
+        }
+
+        final AdView adView = new AdView(activity);
+        adView.setAdUnitId(adUnitId);
+        adView.setAdSize(adSize);
+
+        adView.setAdListener(new AdListener() {
+            @Override
+            public void onAdLoaded() {
+                super.onAdLoaded();
+                synchronized (AdPreloadManager.this) {
+                    finalQueue.offer(new Holder<>(adView));
+                    Log.d(TAG, "Preloaded banner for " + placementKey
+                            + " (" + finalQueue.size() + "/" + target + ")");
+                    noteSuccess(backoffKey);
+                    loading.put(backoffKey, false);
+                    if (finalQueue.size() < target) {
+                        manualPreloadBanner(placementKey);
+                    }
+                }
+            }
+
+            @Override
+            public void onAdFailedToLoad(@NonNull LoadAdError error) {
+                super.onAdFailedToLoad(error);
+                synchronized (AdPreloadManager.this) {
+                    loading.put(backoffKey, false);
+                    noteFailure(backoffKey);
+                }
+                try { adView.destroy(); } catch (Throwable ignored) {}
+                Log.w(TAG, "Preload banner failed for " + placementKey
+                        + ": " + error.getMessage());
+            }
+        });
+
+        adView.loadAd(request);
+    }
+
+    private static void dropExpiredBanners(Queue<Holder<AdView>> queue) {
+        if (queue == null) return;
+        Holder<AdView> head;
+        while ((head = queue.peek()) != null && head.isExpired(BANNER_TTL_MS)) {
+            Holder<AdView> h = queue.poll();
+            if (h != null && h.ad != null) {
+                try { h.ad.destroy(); } catch (Throwable ignored) {}
+            }
+        }
+    }
+
+    /**
+     * Poll a preloaded banner AdView. Returns null if none cached or all
+     * cached entries have expired. Caller is responsible for detaching the
+     * returned AdView from any prior parent before attaching to a new
+     * container. A background replenish fires after consuming.
+     */
+    @Nullable
+    public synchronized AdView pollBanner(String placementKey) {
+        Queue<Holder<AdView>> queue = bannerQueues.get(placementKey);
+        dropExpiredBanners(queue);
+        Holder<AdView> h = (queue != null) ? queue.poll() : null;
+        // Replenish in the background so the next visit is also a cache hit.
+        manualPreloadBanner(placementKey);
+        return h != null ? h.ad : null;
+    }
+
+    public boolean hasBanner(String placementKey) {
+        Queue<Holder<AdView>> queue = bannerQueues.get(placementKey);
+        dropExpiredBanners(queue);
+        return queue != null && !queue.isEmpty();
+    }
+
+    // =========================================================
     // LIFECYCLE
     // =========================================================
 
@@ -423,6 +589,21 @@ public class AdPreloadManager {
      * Destroy all preload queues and stop native preloaders.
      */
     public synchronized void destroyAll() {
+        // v1.5.43 — destroy cached banner AdViews to release the underlying
+        // WebView / native resources. Plain queue.clear() would leak them.
+        for (Queue<Holder<AdView>> q : bannerQueues.values()) {
+            for (Holder<AdView> h : q) {
+                if (h != null && h.ad != null) {
+                    try { h.ad.destroy(); } catch (Throwable ignored) {}
+                }
+            }
+        }
+        bannerQueues.clear();
+        bannerAdIds.clear();
+        bannerAdSizes.clear();
+        bannerCollapsible.clear();
+        bannerActivities.clear();
+
         interstitialQueues.clear();
         rewardQueues.clear();
         appOpenQueues.clear();

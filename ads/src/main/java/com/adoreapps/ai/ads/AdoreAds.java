@@ -112,6 +112,13 @@ public final class AdoreAds {
             Log.i(TAG, "AdMob SDK initialized");
         });
 
+        // v1.5.35 — Initialize the analytics helper's Context here so every host
+        // app (regardless of whether it extends AdoreAppsAdsApplication) gets a
+        // valid Context for FirebaseAnalytics.getInstance(...). Previously only
+        // the library's optional base Application class called init(); apps with
+        // their own Application class would crash on the first logEvent because
+        // FirebaseAnalytics.getInstance(null) NPEs internally.
+        FirebaseAnalyticsEvents.getInstance().init(application);
         // Configure Facebook event logging
         FirebaseAnalyticsEvents.getInstance().setFacebookEnabled(config.isFacebookEnabled());
 
@@ -311,6 +318,30 @@ public final class AdoreAds {
             // Convert "NATIVE_HOME" → "home", "INTER_SAVE" → "save", "REWARD_BONUS" → "bonus"
             String position = toShortPosition(key);
 
+            // v1.5.18 — full-placement override. Apply FIRST so the per-field
+            // "_enabled" / "_ads" overrides below can still refine if both are set.
+            // Auto-derived key: "ad_{type}_{position}_config" (when the placement key
+            // already starts with "ad_<type>_", that key IS the config key — no derivation).
+            // An explicit remoteConfigKey on the PlacementConfig wins when set.
+            String configKey;
+            if (pc.hasRemoteConfigKey()) {
+                configKey = pc.getRemoteConfigKey();
+            } else if (key != null && key.toLowerCase().startsWith("ad_" + type + "_")) {
+                // Placement registered with the new format ("ad_native_home_config")
+                configKey = key;
+            } else {
+                configKey = "ad_" + type + "_" + position + "_config";
+            }
+            String placementJson = rcm.getString(configKey, "");
+            if (placementJson != null && !placementJson.trim().isEmpty()) {
+                boolean applied = pc.applyJsonOverride(placementJson);
+                if (applied) {
+                    Log.i(TAG, "Applied full-placement RC override: " + key + " (" + configKey + ")");
+                } else {
+                    Log.w(TAG, "Full-placement RC value failed to parse for " + key + " (" + configKey + ")");
+                }
+            }
+
             // v1.5.7 — prefer explicit per-placement RC key when set; otherwise
             // fall back to auto-derived "ad_{type}_{position}_enabled".
             String enabledKey = pc.hasRemoteEnabledKey()
@@ -329,8 +360,14 @@ public final class AdoreAds {
             String raw = rcm.getString(adsKey, "");
             if (raw != null && !raw.trim().isEmpty()) {
                 List<String> remoteIds = parseAdIdsValue(raw);
-                if (!remoteIds.isEmpty()) {
-                    pc.setAdUnitIds(remoteIds);
+                // v1.5.8 — apply the override even when the parsed list is empty (e.g. all
+                // floors disabled in the RC JSON). Previously this branch was skipped, which
+                // left the in-code adUnitIds in place and the placement kept loading from
+                // the default fallback pool. Empty list now correctly disables the placement
+                // — populateFromConfig() drops placements whose adUnitIds list is empty.
+                pc.setAdUnitIds(remoteIds);
+                if (remoteIds.isEmpty()) {
+                    pc.setEnabled(false);
                 }
             }
         }
@@ -362,18 +399,29 @@ public final class AdoreAds {
 
     /**
      * Convert a placement key to a short lowercase position name for remote config keys.
-     * Examples:
-     *   "NATIVE_HOME"    → "home"
-     *   "NATIVE_SPLASH"  → "splash"
-     *   "INTER_SAVE"     → "save"
-     *   "REWARD_BONUS"   → "bonus"
-     *   "BANNER_HOME"    → "home"
-     *   "MY_CUSTOM_KEY"  → "my_custom_key" (passthrough if no prefix match)
+     * Handles both the new full-key format and the legacy short-code format:
+     * <ul>
+     *   <li>{@code "ad_native_home_config"} → {@code "home"}</li>
+     *   <li>{@code "ad_inter_save_config"}  → {@code "save"}</li>
+     *   <li>{@code "NATIVE_HOME"}           → {@code "home"} (legacy)</li>
+     *   <li>{@code "INTER_SAVE"}            → {@code "save"} (legacy)</li>
+     *   <li>{@code "MY_CUSTOM_KEY"}         → {@code "my_custom_key"} (passthrough)</li>
+     * </ul>
      */
     private String toShortPosition(String placementKey) {
         if (placementKey == null) return "";
         String lower = placementKey.toLowerCase();
-        // Strip common prefixes: NATIVE_, INTER_, REWARD_, BANNER_
+        // v1.5.18 — new format: "ad_<type>_<position>_config"
+        for (String prefix : new String[]{"ad_native_", "ad_inter_", "ad_reward_", "ad_banner_"}) {
+            if (lower.startsWith(prefix)) {
+                String rest = lower.substring(prefix.length());
+                if (rest.endsWith("_config")) {
+                    rest = rest.substring(0, rest.length() - "_config".length());
+                }
+                return rest;
+            }
+        }
+        // Legacy short-code format: NATIVE_, INTER_, REWARD_, BANNER_
         for (String prefix : new String[]{"native_", "inter_", "reward_", "banner_"}) {
             if (lower.startsWith(prefix)) {
                 return lower.substring(prefix.length());

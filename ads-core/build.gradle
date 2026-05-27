@@ -1,0 +1,68 @@
+plugins {
+    id 'com.android.library'
+    id 'maven-publish'
+}
+
+android {
+    namespace 'com.adoreapps.ai.ads.core'
+    compileSdk 35
+
+    defaultConfig {
+        minSdk 24
+        consumerProguardFiles "consumer-rules.pro"
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_11
+        targetCompatibility JavaVersion.VERSION_11
+    }
+}
+
+android.publishing {
+    singleVariant("release") {
+        withSourcesJar()
+    }
+}
+
+afterEvaluate {
+    publishing {
+        publications {
+            release(MavenPublication) {
+                from components.findByName("release")
+                groupId = 'com.adoreapps.ai'
+                artifactId = 'ads-core'
+                version = '1.0.0'
+
+                pom {
+                    name = 'Adore Ads Core'
+                    description = 'SDK-agnostic shared code (config, placements, models, analytics abstraction) used by both :ads (legacy GMA) and :ads-nextgen (GMA Next-Gen).'
+                }
+            }
+        }
+        repositories {
+            maven {
+                name = "GitHubPackages"
+                url = uri("https://maven.pkg.github.com/${findProperty('gpr.owner') ?: System.getenv('GITHUB_OWNER') ?: 'almarajkumar'}/adore-ads")
+                credentials {
+                    username = findProperty("gpr.user") ?: System.getenv("GITHUB_USERNAME")
+                    password = findProperty("gpr.key") ?: System.getenv("GITHUB_TOKEN")
+                }
+            }
+        }
+    }
+}
+
+dependencies {
+    api 'androidx.annotation:annotation:1.9.1'
+    api 'com.google.code.gson:gson:2.13.2'
+}

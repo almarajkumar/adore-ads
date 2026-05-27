@@ -43,6 +43,7 @@ public class MainActivity extends AppCompatActivity {
         Button btnInterstitial = findViewById(R.id.btn_show_interstitial);
         Button btnFullScreen = findViewById(R.id.btn_show_fullscreen);
         Button btnReward = findViewById(R.id.btn_show_reward);
+        Button btnCollapsible = findViewById(R.id.btn_show_collapsible);
         Button btnAddPlacement = findViewById(R.id.btn_add_placement);
         Button btnRemovePlacement = findViewById(R.id.btn_remove_placement);
         TextView tvRemoteConfig = findViewById(R.id.tv_remote_config);
@@ -73,6 +74,7 @@ public class MainActivity extends AppCompatActivity {
         AdoreAds.getInstance().bannerAds().loadAndShowBannerAd(
                 this, "BANNER_HOME", bannerContainer
         );
+        AdoreAds.getInstance().bannerAds().bindLifecycle(this, "BANNER_HOME", bannerContainer);
 
         // --- Native Ad Carousel (v1.5.2) ---
         // Loads all 3 ad IDs in parallel, shows in ViewPager2 with auto-slide
@@ -111,6 +113,10 @@ public class MainActivity extends AppCompatActivity {
         // --- Reward Ad ---
         btnReward.setOnClickListener(v ->
                 startActivity(new Intent(this, RewardActivity.class)));
+
+        // --- Collapsible Banner Demo ---
+        btnCollapsible.setOnClickListener(v ->
+                startActivity(new Intent(this, CollapsibleBannerActivity.class)));
 
         // --- Runtime Placement Add (using SMALL layout) ---
         btnAddPlacement.setOnClickListener(v -> {

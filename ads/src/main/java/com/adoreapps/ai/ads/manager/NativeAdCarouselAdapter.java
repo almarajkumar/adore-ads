@@ -82,6 +82,10 @@ public class NativeAdCarouselAdapter extends RecyclerView.Adapter<NativeAdCarous
     public CarouselViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
         Context ctx = parent.getContext();
         FrameLayout container = new FrameLayout(ctx);
+        // ViewPager2 requires pages to be MATCH_PARENT in both dimensions
+        // (otherwise it throws "Pages must fill the whole ViewPager2"). The
+        // ViewPager2's own height is set by NativeAdManager#showCarousel to match
+        // the inflated ad layout, so the carousel still tracks the ad size.
         container.setLayoutParams(new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));

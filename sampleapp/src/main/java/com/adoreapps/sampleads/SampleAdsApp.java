@@ -9,6 +9,7 @@ import com.adoreapps.ai.ads.PlacementConfig;
 import com.adoreapps.ai.ads.event.AdjustEvents;
 import com.adoreapps.ai.ads.model.PurchaseModel;
 import com.adoreapps.ai.ads.settings.AdConstants;
+import com.adoreapps.ai.ads.settings.CollapsibleAnchor;
 import com.adoreapps.ai.ads.settings.LoadMode;
 
 import java.util.Arrays;
@@ -92,6 +93,15 @@ public class SampleAdsApp extends Application {
                 .addBannerPlacement("BANNER_HOME", new PlacementConfig(
                         Arrays.asList(AdConstants.TEST_BANNER_AD_ID),
                         true, "home_banner_view", "home_banner_click"))
+
+                // Collapsible banner — anchored at bottom, expands upward on first impression
+                .addBannerPlacement("BANNER_COLLAPSIBLE", new PlacementConfig.Builder()
+                        .setAdUnitIds(Arrays.asList(AdConstants.TEST_BANNER_AD_ID))
+                        .setCollapsibleAnchor(CollapsibleAnchor.BOTTOM)
+                        .setViewEventName("home_collapsible_view")
+                        .setClickEventName("home_collapsible_click")
+                        .setEnabled(true)
+                        .build())
 
                 // --- Default fallback pool ---
                 .setDefaultNativeAdId(AdConstants.TEST_NATIVE_AD_ID)

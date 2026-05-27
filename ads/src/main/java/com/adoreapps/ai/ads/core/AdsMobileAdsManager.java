@@ -15,7 +15,6 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
-import android.graphics.Paint;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -211,6 +210,31 @@ public class AdsMobileAdsManager {
             }
         });
 
+        // InMobi consent (GDPR). Init itself is handled by the GMA adapter.
+        parallelExecutor.execute(() -> {
+            try {
+                org.json.JSONObject consent = new org.json.JSONObject();
+                consent.put(com.inmobi.sdk.InMobiSdk.IM_GDPR_CONSENT_AVAILABLE, hasConsent);
+                consent.put("gdpr", "1");
+                com.inmobi.sdk.InMobiSdk.updateGDPRConsent(consent);
+                Log.i("AdInit", "InMobi consent set");
+            } catch (Throwable t) {
+                Log.e("AdInit", "InMobi consent failed: " + t.getMessage());
+            }
+        });
+
+        // ironSource / Unity LevelPlay consent (GDPR + CCPA do_not_sell).
+        parallelExecutor.execute(() -> {
+            try {
+                //noinspection deprecation
+                com.unity3d.mediation.LevelPlay.setConsent(hasConsent);
+                com.unity3d.mediation.LevelPlayPrivacySettings.setCCPA(!hasConsent);
+                Log.i("AdInit", "ironSource/LevelPlay consent set");
+            } catch (Throwable t) {
+                Log.e("AdInit", "ironSource consent failed: " + t.getMessage());
+            }
+        });
+
         // Meta Audience Network — delayed post to main thread (avoids class-loading pressure).
         if (facebookEnabled) {
             new Handler(Looper.getMainLooper()).postDelayed(() -> {
@@ -252,6 +276,25 @@ public class AdsMobileAdsManager {
                 ccpaMetaData.set("privacy.consent", hasConsent);
                 ccpaMetaData.commit();
 
+                // InMobi
+                try {
+                    org.json.JSONObject inmobiConsent = new org.json.JSONObject();
+                    inmobiConsent.put(com.inmobi.sdk.InMobiSdk.IM_GDPR_CONSENT_AVAILABLE, hasConsent);
+                    inmobiConsent.put("gdpr", "1");
+                    com.inmobi.sdk.InMobiSdk.updateGDPRConsent(inmobiConsent);
+                } catch (Throwable t) {
+                    Log.w("AdInit", "InMobi consent failed: " + t.getMessage());
+                }
+
+                // ironSource / Unity LevelPlay
+                try {
+                    //noinspection deprecation
+                    com.unity3d.mediation.LevelPlay.setConsent(hasConsent);
+                    com.unity3d.mediation.LevelPlayPrivacySettings.setCCPA(!hasConsent);
+                } catch (Throwable t) {
+                    Log.w("AdInit", "ironSource consent failed: " + t.getMessage());
+                }
+
                 Log.i("AdInit", "✅ Consent updated for all mediation networks: " + hasConsent);
             } catch (Exception e) {
                 Log.e("AdInit", "Failed to update consent: " + e.getMessage());
@@ -281,13 +324,10 @@ public class AdsMobileAdsManager {
     }
 
     public void setUseTestAdIds(boolean isUseTestAdIds) {
-        // v1.5.6 — refuse to enable test IDs in release builds (account safety:
-        // a left-in test toggle in production would otherwise ship test ad IDs
-        // and earn no revenue while looking healthy).
-        if (isUseTestAdIds && !com.adoreapps.ai.ads.BuildConfig.DEBUG) {
-            Log.w("AdsMobileAdsManager", "setUseTestAdIds(true) ignored in release build");
-            return;
-        }
+        // v1.5.14 — release-build gating moved to AdoreAds.init (which checks the
+        // consuming app's ApplicationInfo.FLAG_DEBUGGABLE). The previous guard here
+        // checked the *library's* BuildConfig.DEBUG, which is always false once the
+        // AAR is published — so test IDs were silently rejected even in debug apps.
         this.isUseTestAdIds = isUseTestAdIds;
     }
 
@@ -606,38 +646,50 @@ public class AdsMobileAdsManager {
             });
             mInterstitialAd.setFullScreenContentCallback(new FullScreenContentCallback() {
                 public void onAdDismissedFullScreenContent() {
-                    FirebaseAnalyticsEvents.getInstance().logAdEvent(
-                            "ad_closed",
-                            AdType.INTERSTITIAL.name(),
-                            mInterstitialAd.getAdUnitId()
-                    );
-                    if(context != null) {
-                        context.sendBroadcast(new Intent("action_dismiss_dialog"));
-                    }
-                    if (AppOpenAdManager.getInstance().isInitialized()) {
-                        AppOpenAdManager.getInstance().enableAppResume();
-                    }
-
+                    // v1.5.36 — Fire the navigation callback FIRST so the caller's
+                    // startActivity() runs immediately after dismiss. The bookkeeping
+                    // below previously ran on the main thread before the callback,
+                    // which gave users a visible "back to home" flash before the next
+                    // activity launched. Analytics + broadcast + AppOpen-resume are
+                    // posted to the next message-queue tick so the activity transition
+                    // gets the main thread first.
                     if (callback != null) {
                         callback.onAdClosed();
                         callback.onNextScreen();
                     }
-
+                    new Handler(Looper.getMainLooper()).post(() -> {
+                        FirebaseAnalyticsEvents.getInstance().logAdEvent(
+                                "ad_closed",
+                                AdType.INTERSTITIAL.name(),
+                                mInterstitialAd.getAdUnitId()
+                        );
+                        if (context != null) {
+                            context.sendBroadcast(new Intent("action_dismiss_dialog"));
+                        }
+                        if (AppOpenAdManager.getInstance().isInitialized()) {
+                            AppOpenAdManager.getInstance().enableAppResume();
+                        }
+                    });
                 }
 
                 public void onAdFailedToShowFullScreenContent(@NonNull AdError adError) {
-                    if (AppOpenAdManager.getInstance().isInitialized()) {
-                        AppOpenAdManager.getInstance().enableAppResume();
-                    }
-
-                    if(context != null) {
-                        context.sendBroadcast(new Intent("action_dismiss_dialog"));
-                    }
+                    // v1.5.36 — Same reorder as onAdDismissedFullScreenContent: fire
+                    // the navigation callback first so the host activity transitions
+                    // immediately, then do AppOpen + broadcast bookkeeping on the
+                    // next tick. Show-failure should never leave the user staring
+                    // at the host activity wondering why nothing happened.
                     if (callback != null) {
                         callback.onAdClosed();
                         callback.onNextScreen();
                     }
-
+                    new Handler(Looper.getMainLooper()).post(() -> {
+                        if (AppOpenAdManager.getInstance().isInitialized()) {
+                            AppOpenAdManager.getInstance().enableAppResume();
+                        }
+                        if (context != null) {
+                            context.sendBroadcast(new Intent("action_dismiss_dialog"));
+                        }
+                    });
                 }
 
                 public void onAdShowedFullScreenContent() {
@@ -664,7 +716,12 @@ public class AdsMobileAdsManager {
                     );
                 }
             });
-            if (context != null && !context.isDestroyed() && ProcessLifecycleOwner.get().getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.RESUMED)) {
+            // v1.5.10 — relaxed from RESUMED to STARTED. The RESUMED check was firing
+            // intermittent false negatives during transient state dips (TextureView surface
+            // attach/detach, AppOpenAd resume toggling, brief system overlays), causing the
+            // library to skip show() entirely and emit a fake dismiss. Activities in STARTED
+            // can show interstitials safely; AdMob's SDK enforces its own foreground checks.
+            if (context != null && !context.isDestroyed() && ProcessLifecycleOwner.get().getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.STARTED)) {
 
                 if (AppOpenAdManager.getInstance().isInitialized()) {
                     AppOpenAdManager.getInstance().disableAppResume();
@@ -677,6 +734,8 @@ public class AdsMobileAdsManager {
                 if (AppOpenAdManager.getInstance().isInitialized()) {
                     AppOpenAdManager.getInstance().enableAppResume();
                 }
+                android.util.Log.w("AdmobLogger",
+                        "showInterstitial skipped — process state below STARTED (likely in background)");
                 callback.onAdClosed();
                 callback.onNextScreen();
             }
@@ -728,7 +787,12 @@ public class AdsMobileAdsManager {
                 adView.setAdUnitId(id);
                 AdSize adSize = customSize != null ? customSize : this.getAdSize(mActivity);
                 adView.setAdSize(adSize);
-                adView.setLayerType(View.LAYER_TYPE_SOFTWARE, (Paint)null);
+                // v1.5.13 — removed forced software-layer rendering. The legacy
+                // setLayerType(LAYER_TYPE_SOFTWARE) call disabled hardware-accelerated
+                // compositing on the AdView, which silently broke collapsible banners:
+                // the expand/collapse animation and the expanded MREC-sized state both
+                // depend on GPU layers. Standard banners worked fine but collapsible
+                // placements rendered as plain anchored banners with no expanded UI.
                 FirebaseAnalyticsEvents.getInstance().trackAdRequest(
                         mActivity,
                         AD_PLATFORM_ADMOB,
@@ -811,37 +875,82 @@ public class AdsMobileAdsManager {
 
 
     public void loadAlternateBanner(final Activity activity, final List<String> idsInput, final FrameLayout adContainer) {
-        loadAlternateBanner(activity, idsInput, adContainer, null, null);
+        loadAlternateBanner(activity, idsInput, adContainer, null, null, null);
     }
 
     public void loadAlternateBanner(final Activity activity, final List<String> idsInput,
                                      final FrameLayout adContainer, final AdSize customSize) {
-        loadAlternateBanner(activity, idsInput, adContainer, customSize, null);
+        loadAlternateBanner(activity, idsInput, adContainer, customSize, null, null);
     }
 
     /**
      * Waterfall banner load. Pass {@code collapsiblePosition} = "top" or
      * "bottom" to opt the placement into AdMob collapsible banner format.
+     *
+     * <p>This overload kept for source compatibility — callers who want to be
+     * notified of final waterfall success/failure (for example, to hide an
+     * app-side shimmer placeholder once load resolves) should use the variant
+     * that accepts an {@link AdCallback}.
      */
     public void loadAlternateBanner(final Activity activity, final List<String> idsInput,
                                      final FrameLayout adContainer, final AdSize customSize,
                                      final String collapsiblePosition) {
+        loadAlternateBanner(activity, idsInput, adContainer, customSize, collapsiblePosition, null);
+    }
+
+    /**
+     * Waterfall banner load with an explicit completion callback.
+     *
+     * <p>Behavior:
+     * <ul>
+     *   <li>{@code callback.onAdLoaded()} fires once when any unit in the
+     *       waterfall successfully loads.</li>
+     *   <li>{@code callback.onAdFailedToLoad(...)} fires once when ALL units in
+     *       the waterfall have failed (i.e. the entire waterfall is exhausted).
+     *       The error passed up is the {@code LoadAdError} from the last unit
+     *       attempted.</li>
+     * </ul>
+     *
+     * <p>Per-unit intermediate failures during the waterfall do NOT propagate —
+     * apps only see the final terminal outcome. This means an app-side shimmer
+     * placeholder can be stopped reliably in either callback.
+     */
+    public void loadAlternateBanner(final Activity activity, final List<String> idsInput,
+                                     final FrameLayout adContainer, final AdSize customSize,
+                                     final String collapsiblePosition, final AdCallback callback) {
         if(PurchaseManager.getInstance().isPurchased()) {
             adContainer.removeAllViews();
             adContainer.setVisibility(View.GONE);
+            // Notify with a null LoadAdError — ApAdError.getMessage() handles it.
+            // Apps inspect the message string (e.g. "purchased") if they want to
+            // distinguish blocked vs network failure.
+            if (callback != null) {
+                callback.onAdFailedToLoad(new ApAdError(null));
+            }
             return;
         }
         final List<String> ids = deduplicateAdIds(idsInput);
         if (ids.isEmpty()) {
             adContainer.setVisibility(View.GONE);
+            if (callback != null) {
+                callback.onAdFailedToLoad(new ApAdError(null));
+            }
         } else {
             String bannerId;
             if(isUseTestAdIds()) {
+                // v1.5.12 — AdMob publishes a single banner test ID
+                // (ca-app-pub-3940256099942544/9214589741). The collapsible banner
+                // format is requested via the AdRequest network extras
+                // ("collapsible": "bottom"|"top") added in getAdRequest(...), NOT
+                // via a separate ad unit. Earlier versions tried to swap to a
+                // dedicated collapsible test ID which doesn't exist in AdMob's
+                // current test inventory — that swap silently caused AdMob to
+                // serve a non-collapsible banner.
                 bannerId = AdConstants.TEST_BANNER_AD_ID;
             } else {
                 bannerId = (String) ids.get(0);
             }
-            String finalBannerId = bannerId;
+            final String finalBannerId = bannerId;
             FirebaseAnalyticsEvents.getInstance().logAdEvent(
                     "ad_request",
                     AdType.BANNER.name(),
@@ -860,13 +969,28 @@ public class AdsMobileAdsManager {
                     ids.remove(0);
                     if (!ids.isEmpty()) {
                         adContainer.setVisibility(View.VISIBLE);
-                        loadAlternateBanner(activity, ids, adContainer, customSize, collapsiblePosition);
+                        // Recurse into the next floor and propagate the same callback so
+                        // the terminal success/failure ultimately surfaces to the caller.
+                        loadAlternateBanner(activity, ids, adContainer, customSize,
+                                collapsiblePosition, callback);
+                    } else {
+                        // Waterfall exhausted — notify the caller so app-side UI
+                        // (e.g. a sibling ShimmerFrameLayout) can stop its loading
+                        // state. The inner loadBanner.onAdFailedToLoad already
+                        // ran removeAllViews + setVisibility(GONE) on the container,
+                        // so we don't need to repeat that here.
+                        if (callback != null) {
+                            callback.onAdFailedToLoad(i);
+                        }
                     }
                 }
 
                 public void onAdLoaded() {
                     super.onAdLoaded();
                     Log.i("AdmobLogger", "loadAlternateBanner: success-" + finalBannerId);
+                    if (callback != null) {
+                        callback.onAdLoaded();
+                    }
                 }
             });
         }
@@ -1130,28 +1254,42 @@ public class AdsMobileAdsManager {
                         );
             }
         });
+        // Each binding block null-checks findViewById first. Skipping a missing view is
+        // expected — some layout variants legitimately omit certain elements (e.g. star
+        // rating or advertiser). The try/catch remains as a safety net for unexpected
+        // cast / runtime failures.
+
         try {
-            adView.setMediaView((MediaView)adView.findViewById(R.id.ad_media));
+            MediaView mediaView = adView.findViewById(R.id.ad_media);
+            if (mediaView != null) {
+                adView.setMediaView(mediaView);
+            }
         } catch (Exception var10) {
             e = var10;
             Log.e("AdsMobileAdsManager", "Error: " + e.getMessage());
         }
 
         try {
-            adView.setHeadlineView(adView.findViewById(R.id.ad_headline));
-            ((TextView)adView.getHeadlineView()).setText(nativeAd.getHeadline());
+            TextView headlineView = adView.findViewById(R.id.ad_headline);
+            if (headlineView != null) {
+                adView.setHeadlineView(headlineView);
+                headlineView.setText(nativeAd.getHeadline());
+            }
         } catch (Exception var9) {
             e = var9;
             Log.e("AdsMobileAdsManager", "Error: " + e.getMessage());
         }
 
         try {
-            adView.setBodyView(adView.findViewById(R.id.ad_body));
-            if (nativeAd.getBody() == null) {
-                adView.getBodyView().setVisibility(View.INVISIBLE);
-            } else {
-                adView.getBodyView().setVisibility(View.VISIBLE);
-                ((TextView)adView.getBodyView()).setText(nativeAd.getBody());
+            TextView bodyView = adView.findViewById(R.id.ad_body);
+            if (bodyView != null) {
+                adView.setBodyView(bodyView);
+                if (nativeAd.getBody() == null) {
+                    bodyView.setVisibility(View.INVISIBLE);
+                } else {
+                    bodyView.setText(nativeAd.getBody());
+                    bodyView.setVisibility(View.VISIBLE);
+                }
             }
         } catch (Exception var8) {
             e = var8;
@@ -1159,12 +1297,15 @@ public class AdsMobileAdsManager {
         }
 
         try {
-            adView.setCallToActionView(adView.findViewById(R.id.ad_call_to_action));
-            if (nativeAd.getCallToAction() == null) {
-                adView.getCallToActionView().setVisibility(View.INVISIBLE);
-            } else {
-                adView.getCallToActionView().setVisibility(View.VISIBLE);
-                ((TextView)adView.getCallToActionView()).setText(nativeAd.getCallToAction());
+            TextView ctaView = adView.findViewById(R.id.ad_call_to_action);
+            if (ctaView != null) {
+                adView.setCallToActionView(ctaView);
+                if (nativeAd.getCallToAction() == null) {
+                    ctaView.setVisibility(View.INVISIBLE);
+                } else {
+                    ctaView.setText(nativeAd.getCallToAction());
+                    ctaView.setVisibility(View.VISIBLE);
+                }
             }
         } catch (Exception var7) {
             e = var7;
@@ -1172,12 +1313,15 @@ public class AdsMobileAdsManager {
         }
 
         try {
-            adView.setIconView(adView.findViewById(R.id.ad_app_icon));
-            if (nativeAd.getIcon() == null) {
-                adView.getIconView().setVisibility(View.GONE);
-            } else {
-                ((ImageView)adView.getIconView()).setImageDrawable(nativeAd.getIcon().getDrawable());
-                adView.getIconView().setVisibility(View.VISIBLE);
+            ImageView iconView = adView.findViewById(R.id.ad_app_icon);
+            if (iconView != null) {
+                adView.setIconView(iconView);
+                if (nativeAd.getIcon() == null) {
+                    iconView.setVisibility(View.GONE);
+                } else {
+                    iconView.setImageDrawable(nativeAd.getIcon().getDrawable());
+                    iconView.setVisibility(View.VISIBLE);
+                }
             }
         } catch (Exception var6) {
             e = var6;
@@ -1185,12 +1329,15 @@ public class AdsMobileAdsManager {
         }
 
         try {
-            adView.setStarRatingView(adView.findViewById(R.id.ad_stars));
-            if (nativeAd.getStarRating() == null) {
-                adView.getStarRatingView().setVisibility(View.INVISIBLE);
-            } else {
-                ((RatingBar)adView.getStarRatingView()).setRating(nativeAd.getStarRating().floatValue());
-                adView.getStarRatingView().setVisibility(View.VISIBLE);
+            RatingBar starsView = adView.findViewById(R.id.ad_stars);
+            if (starsView != null) {
+                adView.setStarRatingView(starsView);
+                if (nativeAd.getStarRating() == null) {
+                    starsView.setVisibility(View.INVISIBLE);
+                } else {
+                    starsView.setRating(nativeAd.getStarRating().floatValue());
+                    starsView.setVisibility(View.VISIBLE);
+                }
             }
         } catch (Exception var5) {
             e = var5;
@@ -1198,12 +1345,15 @@ public class AdsMobileAdsManager {
         }
 
         try {
-            adView.setAdvertiserView(adView.findViewById(R.id.ad_advertiser));
-            if (nativeAd.getAdvertiser() == null) {
-                adView.getAdvertiserView().setVisibility(View.GONE);
-            } else {
-                ((TextView)adView.getAdvertiserView()).setText(nativeAd.getAdvertiser());
-                adView.getAdvertiserView().setVisibility(View.VISIBLE);
+            TextView advertiserView = adView.findViewById(R.id.ad_advertiser);
+            if (advertiserView != null) {
+                adView.setAdvertiserView(advertiserView);
+                if (nativeAd.getAdvertiser() == null) {
+                    advertiserView.setVisibility(View.GONE);
+                } else {
+                    advertiserView.setText(nativeAd.getAdvertiser());
+                    advertiserView.setVisibility(View.VISIBLE);
+                }
             }
         } catch (Exception var4) {
             e = var4;
@@ -1385,18 +1535,24 @@ public class AdsMobileAdsManager {
                 }
 
                 public void onAdDismissedFullScreenContent() {
-
                     super.onAdDismissedFullScreenContent();
-                    FirebaseAnalyticsEvents.getInstance().logAdEvent(
-                            "ad_closed",
-                            AdType.REWARDED.name(),
-                            rewardedAd.getAdUnitId()
-                    );
-                    if (AppOpenAdManager.getInstance().isInitialized()) {
-                        AppOpenAdManager.getInstance().enableAppResume();
-                    }
-                    activity.sendBroadcast(new Intent("action_dismiss_dialog"));
+                    // v1.5.36 — Same reorder pattern as the interstitial path:
+                    // navigation callback first so the caller's startActivity()
+                    // runs before analytics + AppOpen-resume bookkeeping. Reward
+                    // ads usually feed into a generate flow that opens the result
+                    // screen; the host-activity flash was visible there too.
                     callback.onAdDismissedFullScreenContent();
+                    new Handler(Looper.getMainLooper()).post(() -> {
+                        FirebaseAnalyticsEvents.getInstance().logAdEvent(
+                                "ad_closed",
+                                AdType.REWARDED.name(),
+                                rewardedAd.getAdUnitId()
+                        );
+                        if (AppOpenAdManager.getInstance().isInitialized()) {
+                            AppOpenAdManager.getInstance().enableAppResume();
+                        }
+                        activity.sendBroadcast(new Intent("action_dismiss_dialog"));
+                    });
                 }
 
                 public void onAdFailedToShowFullScreenContent(@NonNull AdError adError) {
