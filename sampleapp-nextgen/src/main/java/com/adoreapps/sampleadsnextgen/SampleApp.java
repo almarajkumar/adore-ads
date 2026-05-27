@@ -7,7 +7,7 @@ import com.adoreapps.ai.ads.AdoreAds;
 import com.adoreapps.ai.ads.AdoreAdsConfig;
 import com.adoreapps.ai.ads.PlacementConfig;
 import com.adoreapps.ai.ads.event.AdAnalytics;
-import com.adoreapps.ai.ads.nextgen.manager.NativeAdManager;
+import com.adoreapps.ai.ads.manager.NativeAdManager;
 import com.adoreapps.ai.ads.settings.AdConstants;
 import com.adoreapps.ai.ads.settings.CollapsibleAnchor;
 

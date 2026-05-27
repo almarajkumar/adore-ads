@@ -13,9 +13,9 @@ import androidx.appcompat.app.AppCompatActivity;
 import com.adoreapps.ai.ads.AdCallback;
 import com.adoreapps.ai.ads.AdoreAds;
 import com.adoreapps.ai.ads.interfaces.AdFinished;
-import com.adoreapps.ai.ads.nextgen.dialog.FullScreenNativeAdActivity;
-import com.adoreapps.ai.ads.nextgen.wrapper.ApAdError;
-import com.adoreapps.ai.ads.nextgen.wrapper.ApRewardItem;
+import com.adoreapps.ai.ads.dialog.FullScreenNativeAdActivity;
+import com.adoreapps.ai.ads.wrapper.ApAdError;
+import com.adoreapps.ai.ads.wrapper.ApRewardItem;
 
 /**
  * Single-screen demo of all 5 next-gen ad formats:

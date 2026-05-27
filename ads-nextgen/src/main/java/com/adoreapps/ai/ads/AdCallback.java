@@ -2,11 +2,11 @@ package com.adoreapps.ai.ads;
 
 import androidx.annotation.NonNull;
 
-import com.adoreapps.ai.ads.nextgen.wrapper.ApAdError;
-import com.adoreapps.ai.ads.nextgen.wrapper.ApAdNative;
-import com.adoreapps.ai.ads.nextgen.wrapper.ApAdView;
-import com.adoreapps.ai.ads.nextgen.wrapper.ApInterstitialAd;
-import com.adoreapps.ai.ads.nextgen.wrapper.ApRewardItem;
+import com.adoreapps.ai.ads.wrapper.ApAdError;
+import com.adoreapps.ai.ads.wrapper.ApAdNative;
+import com.adoreapps.ai.ads.wrapper.ApAdView;
+import com.adoreapps.ai.ads.wrapper.ApInterstitialAd;
+import com.adoreapps.ai.ads.wrapper.ApRewardItem;
 
 /**
  * Callback for ad lifecycle events — Next-Gen variant.

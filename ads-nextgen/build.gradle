@@ -5,7 +5,7 @@ plugins {
 }
 
 android {
-    namespace 'com.adoreapps.ai.ads.nextgen'
+    namespace 'com.adoreapps.ai.ads'
     compileSdk 35
 
     defaultConfig {
@@ -55,7 +55,7 @@ afterEvaluate {
                 from components.findByName("release")
                 groupId = 'com.adoreapps.ai'
                 artifactId = 'ads-nextgen'
-                version = '1.0.0'
+                version = '1.0.1'
 
                 pom {
                     name = 'Adore Ads Next-Gen'
@@ -80,13 +80,31 @@ dependencies {
     api project(':ads-core')
 
     api 'androidx.appcompat:appcompat:1.7.1'
+    api 'com.google.android.material:material:1.12.0'
     api 'androidx.lifecycle:lifecycle-process:2.10.0'
+    api 'androidx.viewpager2:viewpager2:1.1.0'
+    api 'androidx.recyclerview:recyclerview:1.4.0'
 
     // GMA Next-Gen SDK
     api 'com.google.android.libraries.ads.mobile.sdk:ads-mobile-sdk:1.0.1'
 
     // Coroutines — next-gen SDK init must run on a background thread.
     api 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.1'
+
+    // --- Cross-cutting services ported from :ads (analytics, consent, billing,
+    //     remote config, dialogs) — SDK-agnostic, duplicated for standalone use. ---
+    api platform('com.google.firebase:firebase-bom:34.11.0')
+    api 'com.google.firebase:firebase-crashlytics'
+    api 'com.google.firebase:firebase-analytics'
+    api 'com.google.firebase:firebase-config'
+    api 'com.google.android.ump:user-messaging-platform:4.0.0'
+    api 'com.airbnb.android:lottie:6.7.1'
+    api 'com.android.billingclient:billing:8.3.0'
+    api 'com.adjust.sdk:adjust-android:5.6.0'
+    api 'com.google.code.gson:gson:2.13.2'
+    // Facebook App Events (used by FirebaseAnalyticsEvents) + shimmer for native placeholders
+    api 'com.facebook.android:facebook-android-sdk:18.2.3'
+    api 'com.facebook.shimmer:shimmer:0.5.0'
 
     // ---------------------------------------------------------------
     // Mediation adapters (per next-gen "Choose Networks" docs).

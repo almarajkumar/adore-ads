@@ -1,0 +1,84 @@
+package com.adoreapps.ai.ads.manager
+
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import androidx.annotation.LayoutRes
+import androidx.recyclerview.widget.RecyclerView
+import com.google.android.libraries.ads.mobile.sdk.nativead.NativeAd
+
+/**
+ * RecyclerView adapter backing the native-ad carousel (Next-Gen).
+ *
+ * Each page inflates [layoutId] and binds a [NativeAd] via the supplied
+ * [NativeAdManager.NativeAdBinder] (next-gen has no `NativeAdView`, so asset
+ * binding is app-supplied). Supports a "circular" mode that reports a very
+ * large item count and maps positions modulo the real ad count, so the pager
+ * can scroll endlessly in both directions.
+ */
+class NativeAdCarouselAdapter(
+    @param:LayoutRes private val layoutId: Int,
+    private val binder: NativeAdManager.NativeAdBinder?,
+) : RecyclerView.Adapter<NativeAdCarouselAdapter.CarouselViewHolder>() {
+
+    private val ads = ArrayList<NativeAd>()
+    private var circular = true
+
+    companion object {
+        private const val VIRTUAL_COUNT = 1_000_000
+    }
+
+    fun setCircular(circular: Boolean) { this.circular = circular }
+    fun isCircular(): Boolean = circular
+
+    /** A start index near the middle of the virtual range, aligned to page 0. */
+    fun getStartPosition(): Int {
+        if (!circular || ads.isEmpty()) return 0
+        val mid = VIRTUAL_COUNT / 2
+        return mid - (mid % ads.size)
+    }
+
+    fun setAds(newAds: List<NativeAd>) {
+        ads.clear()
+        ads.addAll(newAds)
+        notifyDataSetChanged()
+    }
+
+    fun getAdsCount(): Int = ads.size
+
+    fun destroy() {
+        ads.clear()
+        notifyDataSetChanged()
+    }
+
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): CarouselViewHolder {
+        val page = FrameLayout(parent.context).apply {
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            )
+        }
+        return CarouselViewHolder(page)
+    }
+
+    override fun onBindViewHolder(holder: CarouselViewHolder, position: Int) {
+        if (ads.isEmpty()) return
+        val realIndex = if (circular) position % ads.size else position
+        val ad = ads[realIndex]
+        val container = holder.itemView as FrameLayout
+        container.removeAllViews()
+        val inflated: View = LayoutInflater.from(container.context).inflate(layoutId, container, false)
+        try {
+            binder?.bind(ad, inflated)
+        } catch (t: Throwable) {
+            // Never let a binder error crash the carousel.
+        }
+        container.addView(inflated)
+    }
+
+    override fun getItemCount(): Int =
+        if (ads.isEmpty()) 0 else if (circular) VIRTUAL_COUNT else ads.size
+
+    class CarouselViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView)
+}

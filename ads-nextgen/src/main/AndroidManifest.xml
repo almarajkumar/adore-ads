@@ -6,7 +6,7 @@
 
     <application>
         <activity
-            android:name="com.adoreapps.ai.ads.nextgen.dialog.FullScreenNativeAdActivity"
+            android:name="com.adoreapps.ai.ads.dialog.FullScreenNativeAdActivity"
             android:exported="false"
             android:theme="@style/Theme.AppCompat.NoActionBar" />
     </application>

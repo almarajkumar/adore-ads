@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Carousel root sizes to its current page. Combined with each adapter page being
+  MATCH_PARENT × WRAP_CONTENT, the visible carousel matches the inflated ad
+  layout's natural height — small/medium/large native ads all fit correctly.
+  Reverted from 320dp in v1.5.21.
+-->
+<androidx.viewpager2.widget.ViewPager2
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/ad_carousel_pager"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content" />

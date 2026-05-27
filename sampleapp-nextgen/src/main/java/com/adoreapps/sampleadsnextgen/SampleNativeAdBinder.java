@@ -5,7 +5,7 @@ import android.view.View;
 import android.widget.ImageView;
 import android.widget.TextView;
 
-import com.adoreapps.ai.ads.nextgen.manager.NativeAdManager;
+import com.adoreapps.ai.ads.manager.NativeAdManager;
 import com.google.android.libraries.ads.mobile.sdk.common.Image;
 import com.google.android.libraries.ads.mobile.sdk.nativead.NativeAd;
 
