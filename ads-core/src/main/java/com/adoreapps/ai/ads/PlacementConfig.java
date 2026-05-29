@@ -38,11 +38,19 @@ public class PlacementConfig {
     private int carouselSlideIntervalSeconds = 5;
     private boolean carouselCircular = true;
     private boolean carouselAutoRefreshEnabled = false;
+    private boolean carousel = false;
+    private boolean smartRefresh = false;
+    // v1.0.16 — when true, the placement consumes the shared global
+    // InterstitialAdPreloader queue (one ad unit, app-wide). When false,
+    // the placement does an on-demand waterfall over its own adUnitIds.
+    // Either way, an exhausted/empty result falls back to DefaultAdPool.
+    private boolean preloadEnabled = false;
 
     private CollapsibleAnchor collapsibleAnchor = CollapsibleAnchor.NONE;
 
     private String remoteEnabledKey = "";
     private String remoteAdUnitsKey = "";
+    private String remoteConfigKey = "";
 
     private boolean bypassCooldownCheck = false;
 
@@ -73,9 +81,13 @@ public class PlacementConfig {
         this.carouselSlideIntervalSeconds = b.carouselSlideIntervalSeconds;
         this.carouselCircular = b.carouselCircular;
         this.carouselAutoRefreshEnabled = b.carouselAutoRefreshEnabled;
+        this.carousel = b.carousel;
+        this.smartRefresh = b.smartRefresh;
+        this.preloadEnabled = b.preloadEnabled;
         this.collapsibleAnchor = b.collapsibleAnchor != null ? b.collapsibleAnchor : CollapsibleAnchor.NONE;
         this.remoteEnabledKey = b.remoteEnabledKey != null ? b.remoteEnabledKey : "";
         this.remoteAdUnitsKey = b.remoteAdUnitsKey != null ? b.remoteAdUnitsKey : "";
+        this.remoteConfigKey = b.remoteConfigKey != null ? b.remoteConfigKey : "";
         this.bypassCooldownCheck = b.bypassCooldownCheck;
     }
 
@@ -89,11 +101,16 @@ public class PlacementConfig {
     public int getCarouselSlideIntervalSeconds() { return carouselSlideIntervalSeconds; }
     public boolean isCarouselCircular() { return carouselCircular; }
     public boolean isCarouselAutoRefreshEnabled() { return carouselAutoRefreshEnabled; }
+    public boolean isCarousel() { return carousel; }
+    public boolean isSmartRefresh() { return smartRefresh; }
+    public boolean isPreloadEnabled() { return preloadEnabled; }
     public CollapsibleAnchor getCollapsibleAnchor() { return collapsibleAnchor; }
     public String getRemoteEnabledKey() { return remoteEnabledKey; }
     public String getRemoteAdUnitsKey() { return remoteAdUnitsKey; }
+    public String getRemoteConfigKey() { return remoteConfigKey; }
     public boolean hasRemoteEnabledKey() { return remoteEnabledKey != null && !remoteEnabledKey.isEmpty(); }
     public boolean hasRemoteAdUnitsKey() { return remoteAdUnitsKey != null && !remoteAdUnitsKey.isEmpty(); }
+    public boolean hasRemoteConfigKey() { return remoteConfigKey != null && !remoteConfigKey.isEmpty(); }
     public boolean isBypassCooldownCheck() { return bypassCooldownCheck; }
 
     public boolean hasBackupNative() {
@@ -107,11 +124,15 @@ public class PlacementConfig {
     public void setCarouselSlideIntervalSeconds(int seconds) { this.carouselSlideIntervalSeconds = Math.max(1, seconds); }
     public void setCarouselCircular(boolean circular) { this.carouselCircular = circular; }
     public void setCarouselAutoRefreshEnabled(boolean enabled) { this.carouselAutoRefreshEnabled = enabled; }
+    public void setCarousel(boolean carousel) { this.carousel = carousel; }
+    public void setSmartRefresh(boolean enabled) { this.smartRefresh = enabled; }
+    public void setPreloadEnabled(boolean enabled) { this.preloadEnabled = enabled; }
     public void setCollapsibleAnchor(CollapsibleAnchor anchor) {
         this.collapsibleAnchor = anchor != null ? anchor : CollapsibleAnchor.NONE;
     }
     public void setRemoteEnabledKey(String key) { this.remoteEnabledKey = key != null ? key : ""; }
     public void setRemoteAdUnitsKey(String key) { this.remoteAdUnitsKey = key != null ? key : ""; }
+    public void setRemoteConfigKey(String key) { this.remoteConfigKey = key != null ? key : ""; }
     public void setBypassCooldownCheck(boolean bypass) { this.bypassCooldownCheck = bypass; }
 
     public void setAdUnitIds(List<String> ids) {
@@ -132,9 +153,13 @@ public class PlacementConfig {
         private int carouselSlideIntervalSeconds = 5;
         private boolean carouselCircular = true;
         private boolean carouselAutoRefreshEnabled = false;
+        private boolean carousel = false;
+        private boolean smartRefresh = false;
+        private boolean preloadEnabled = false;
         private CollapsibleAnchor collapsibleAnchor = CollapsibleAnchor.NONE;
         private String remoteEnabledKey = "";
         private String remoteAdUnitsKey = "";
+        private String remoteConfigKey = "";
         private boolean bypassCooldownCheck = false;
 
         public Builder setAdUnitIds(List<String> ids) {
@@ -150,6 +175,9 @@ public class PlacementConfig {
         public Builder setCarouselSlideIntervalSeconds(int seconds) { this.carouselSlideIntervalSeconds = Math.max(1, seconds); return this; }
         public Builder setCarouselCircular(boolean circular) { this.carouselCircular = circular; return this; }
         public Builder setCarouselAutoRefreshEnabled(boolean enabled) { this.carouselAutoRefreshEnabled = enabled; return this; }
+        public Builder setCarousel(boolean carousel) { this.carousel = carousel; return this; }
+        public Builder setSmartRefresh(boolean enabled) { this.smartRefresh = enabled; return this; }
+        public Builder setPreloadEnabled(boolean enabled) { this.preloadEnabled = enabled; return this; }
         public Builder setCollapsibleAnchor(CollapsibleAnchor anchor) {
             this.collapsibleAnchor = anchor != null ? anchor : CollapsibleAnchor.NONE;
             return this;
@@ -160,6 +188,10 @@ public class PlacementConfig {
         }
         public Builder setRemoteAdUnitsKey(String key) {
             this.remoteAdUnitsKey = key != null ? key : "";
+            return this;
+        }
+        public Builder setRemoteConfigKey(String key) {
+            this.remoteConfigKey = key != null ? key : "";
             return this;
         }
         public Builder setBypassCooldownCheck(boolean bypass) {

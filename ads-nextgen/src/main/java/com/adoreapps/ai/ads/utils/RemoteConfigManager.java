@@ -158,4 +158,17 @@ public class RemoteConfigManager {
     public String getJson(String key) {
         return remoteConfig.getString(key);
     }
+
+    /**
+     * True if [key] has a value from Firebase (REMOTE) or from XML defaults
+     * (DEFAULT). False when source is STATIC — i.e. the key isn't set anywhere
+     * and we'd be falling back to a hard-coded default. Useful to skip
+     * destructive RC actions during a defaults-only pass before real values
+     * have activated.
+     */
+    public boolean hasKey(String key) {
+        int source = remoteConfig.getValue(key).getSource();
+        return source == FirebaseRemoteConfig.VALUE_SOURCE_REMOTE
+                || source == FirebaseRemoteConfig.VALUE_SOURCE_DEFAULT;
+    }
 }

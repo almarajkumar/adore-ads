@@ -1,5 +1,7 @@
 package com.adoreapps.ai.ads.manager
 
+import com.adoreapps.ai.ads.core.MobileAdsInitializer
+
 import android.app.Activity
 import android.os.Handler
 import android.os.Looper
@@ -58,10 +60,16 @@ object DefaultAdPool {
 
     @JvmStatic
     fun init(activity: Activity) {
-        if (PurchaseManager.getInstance().isPurchased) return
+        if (PurchaseManager.getInstance().isPurchased) {
+            Log.d("AdsDebug", "[pool] DefaultAdPool.init skipped — premium")
+            return
+        }
         activityRef = WeakReference(activity)
-        val cfg = AdoreAds.getInstance().getConfig()
-        if (cfg == null) return
+        val cfg = AdoreAds.getInstance().getConfig() ?: run {
+            Log.w("AdsDebug", "[pool] DefaultAdPool.init aborted — config null"); return
+        }
+        Log.d("AdsDebug", "[pool] DefaultAdPool.init enable native=${cfg.isEnableDefaultNativePool} " +
+            "inter=${cfg.isEnableDefaultInterstitialPool} reward=${cfg.isEnableDefaultRewardPool}")
         if (cfg.isEnableDefaultNativePool && !cfg.defaultNativeAdId.isNullOrEmpty()) preloadNative(activity)
         if (cfg.isEnableDefaultInterstitialPool && !cfg.defaultInterstitialAdId.isNullOrEmpty()) preloadInterstitial(activity)
         if (cfg.isEnableDefaultRewardPool && !cfg.defaultRewardAdId.isNullOrEmpty()) preloadReward(activity)
@@ -110,15 +118,19 @@ object DefaultAdPool {
     @JvmStatic
     @Synchronized
     fun preloadNative(activity: Activity) {
-        if (nativeLoading) return
+        if (nativeLoading) { Log.d("AdsDebug", "[pool-native] skip — already loading"); return }
         cleanExpired(cachedNative)
-        if (cachedNative.size >= AdConstants.POOL_MAX_CACHE_SIZE) return
-        if (!canLoad(activity)) return
+        if (cachedNative.size >= AdConstants.POOL_MAX_CACHE_SIZE) {
+            Log.d("AdsDebug", "[pool-native] skip — cache full ${cachedNative.size}/${AdConstants.POOL_MAX_CACHE_SIZE}"); return
+        }
+        if (!canLoad(activity)) { Log.d("AdsDebug", "[pool-native] skip — canLoad=false"); return }
         val cfg = AdoreAds.getInstance().getConfig() ?: return
         val adId = resolveId(cfg.defaultNativeAdId, AdConstants.TEST_NATIVE_AD_ID)
-        if (adId.isEmpty()) return
+        if (adId.isEmpty()) { Log.w("AdsDebug", "[pool-native] skip — no default ad id"); return }
         nativeLoading = true
+        Log.d("AdsDebug", "[pool-native] START unit=$adId (cache ${cachedNative.size}/${AdConstants.POOL_MAX_CACHE_SIZE})")
 
+        MobileAdsInitializer.runWhenReady {
         NativeAdLoader.load(
             NativeAdRequest.Builder(adId, listOf(NativeAd.NativeAdType.NATIVE)).build(),
             object : NativeAdLoaderCallback {
@@ -128,15 +140,18 @@ object DefaultAdPool {
                         nativeLoading = false
                         nativeRetry = 0
                     }
+                    Log.d("AdsDebug", "[pool-native] LOADED unit=$adId (cache ${cachedNative.size}/${AdConstants.POOL_MAX_CACHE_SIZE})")
                     if (cachedNative.size < AdConstants.POOL_MAX_CACHE_SIZE) preloadNative(activity)
                 }
 
                 override fun onAdFailedToLoad(adError: LoadAdError) {
                     synchronized(DefaultAdPool) { nativeLoading = false }
+                    Log.w("AdsDebug", "[pool-native] FAILED unit=$adId: ${adError.code.name}: ${adError.message}")
                     scheduleRetry(nativeRetry++) { activity()?.let { preloadNative(it) } }
                 }
             },
         )
+        }
     }
 
     @JvmStatic
@@ -180,15 +195,19 @@ object DefaultAdPool {
     @JvmStatic
     @Synchronized
     fun preloadInterstitial(activity: Activity) {
-        if (interstitialLoading) return
+        if (interstitialLoading) { Log.d("AdsDebug", "[pool-inter] skip — loading"); return }
         cleanExpired(cachedInterstitial)
-        if (cachedInterstitial.size >= AdConstants.POOL_MAX_CACHE_SIZE) return
-        if (!canLoad(activity)) return
+        if (cachedInterstitial.size >= AdConstants.POOL_MAX_CACHE_SIZE) {
+            Log.d("AdsDebug", "[pool-inter] skip — cache full ${cachedInterstitial.size}/${AdConstants.POOL_MAX_CACHE_SIZE}"); return
+        }
+        if (!canLoad(activity)) { Log.d("AdsDebug", "[pool-inter] skip — canLoad=false"); return }
         val cfg = AdoreAds.getInstance().getConfig() ?: return
         val adId = resolveId(cfg.defaultInterstitialAdId, AdConstants.TEST_INTERSTITIAL_AD_ID)
-        if (adId.isEmpty()) return
+        if (adId.isEmpty()) { Log.w("AdsDebug", "[pool-inter] skip — no default ad id"); return }
         interstitialLoading = true
+        Log.d("AdsDebug", "[pool-inter] START unit=$adId (cache ${cachedInterstitial.size}/${AdConstants.POOL_MAX_CACHE_SIZE})")
 
+        MobileAdsInitializer.runWhenReady {
         InterstitialAd.load(
             AdRequest.Builder(adId).build(),
             object : AdLoadCallback<InterstitialAd> {
@@ -198,15 +217,18 @@ object DefaultAdPool {
                         interstitialLoading = false
                         interstitialRetry = 0
                     }
+                    Log.d("AdsDebug", "[pool-inter] LOADED unit=$adId (cache ${cachedInterstitial.size}/${AdConstants.POOL_MAX_CACHE_SIZE})")
                     if (cachedInterstitial.size < AdConstants.POOL_MAX_CACHE_SIZE) preloadInterstitial(activity)
                 }
 
                 override fun onAdFailedToLoad(adError: LoadAdError) {
                     synchronized(DefaultAdPool) { interstitialLoading = false }
+                    Log.w("AdsDebug", "[pool-inter] FAILED unit=$adId: ${adError.code.name}: ${adError.message}")
                     scheduleRetry(interstitialRetry++) { activity()?.let { preloadInterstitial(it) } }
                 }
             },
         )
+        }
     }
 
     @JvmStatic
@@ -235,15 +257,19 @@ object DefaultAdPool {
     @JvmStatic
     @Synchronized
     fun preloadReward(activity: Activity) {
-        if (rewardLoading) return
+        if (rewardLoading) { Log.d("AdsDebug", "[pool-reward] skip — loading"); return }
         cleanExpired(cachedReward)
-        if (cachedReward.size >= AdConstants.POOL_MAX_CACHE_SIZE) return
-        if (!canLoad(activity)) return
+        if (cachedReward.size >= AdConstants.POOL_MAX_CACHE_SIZE) {
+            Log.d("AdsDebug", "[pool-reward] skip — cache full ${cachedReward.size}/${AdConstants.POOL_MAX_CACHE_SIZE}"); return
+        }
+        if (!canLoad(activity)) { Log.d("AdsDebug", "[pool-reward] skip — canLoad=false"); return }
         val cfg = AdoreAds.getInstance().getConfig() ?: return
         val adId = resolveId(cfg.defaultRewardAdId, AdConstants.TEST_REWARD_AD_ID)
-        if (adId.isEmpty()) return
+        if (adId.isEmpty()) { Log.w("AdsDebug", "[pool-reward] skip — no default ad id"); return }
         rewardLoading = true
+        Log.d("AdsDebug", "[pool-reward] START unit=$adId (cache ${cachedReward.size}/${AdConstants.POOL_MAX_CACHE_SIZE})")
 
+        MobileAdsInitializer.runWhenReady {
         RewardedAd.load(
             AdRequest.Builder(adId).build(),
             object : AdLoadCallback<RewardedAd> {
@@ -253,15 +279,18 @@ object DefaultAdPool {
                         rewardLoading = false
                         rewardRetry = 0
                     }
+                    Log.d("AdsDebug", "[pool-reward] LOADED unit=$adId (cache ${cachedReward.size}/${AdConstants.POOL_MAX_CACHE_SIZE})")
                     if (cachedReward.size < AdConstants.POOL_MAX_CACHE_SIZE) preloadReward(activity)
                 }
 
                 override fun onAdFailedToLoad(adError: LoadAdError) {
                     synchronized(DefaultAdPool) { rewardLoading = false }
+                    Log.w("AdsDebug", "[pool-reward] FAILED unit=$adId: ${adError.code.name}: ${adError.message}")
                     scheduleRetry(rewardRetry++) { activity()?.let { preloadReward(it) } }
                 }
             },
         )
+        }
     }
 
     @JvmStatic

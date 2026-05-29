@@ -58,6 +58,16 @@ public class AdsMobileAdsManager {
         NativeAdManager.getInstance().loadByAdUnitIds(activity, adUnitIds, callback);
     }
 
+    /**
+     * Legacy parity no-op. The Next-Gen SDK and its mediation adapters receive
+     * UMP consent state via the standard {@code MobileAds} init flow; manual
+     * per-network propagation is no longer required. Retained so apps that
+     * called this on the legacy module compile unchanged.
+     */
+    public void updateConsentNetworks(android.app.Activity activity, boolean canRequestAds) {
+        Log.d(TAG, "updateConsentNetworks(canRequestAds=" + canRequestAds + ") — no-op on Next-Gen");
+    }
+
     /** Render a previously-loaded native ad into a container via the registered binder. */
     public void showNative(Activity activity, AdsResponse<NativeAd> response,
                            FrameLayout container, @LayoutRes int layoutId) {

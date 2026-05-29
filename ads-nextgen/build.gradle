@@ -55,7 +55,7 @@ afterEvaluate {
                 from components.findByName("release")
                 groupId = 'com.adoreapps.ai'
                 artifactId = 'ads-nextgen'
-                version = '1.0.1'
+                version = '1.0.20'
 
                 pom {
                     name = 'Adore Ads Next-Gen'
@@ -108,18 +108,21 @@ dependencies {
 
     // ---------------------------------------------------------------
     // Mediation adapters (per next-gen "Choose Networks" docs).
-    // Versions follow the existing :ads module — these target the
-    // legacy GMA SDK; expect transitive `play-services-ads` and
-    // possible class conflicts with the next-gen SDK at runtime.
+    // Each adapter pulls legacy `play-services-ads` -> `play-services-ads-api`,
+    // whose classes are ALSO bundled inside `ads-mobile-sdk` -> "Duplicate class"
+    // at the consumer's dex step. Excluding `play-services-ads-api` PER DEPENDENCY
+    // bakes the exclusion into the published POM, so consuming apps (funswap)
+    // inherit it and need no extra build config. ads-mobile-sdk's bundled copies
+    // remain the single source of truth.
     // ---------------------------------------------------------------
-    api 'com.google.ads.mediation:applovin:13.6.2.0'
-    api 'com.google.ads.mediation:inmobi:11.2.0.0'
-    api 'com.google.ads.mediation:ironsource:9.4.0.0'
-    api 'com.google.ads.mediation:vungle:7.7.2.0'           // Liftoff Monetize
-    api 'com.google.ads.mediation:facebook:6.21.0.2'         // Meta Audience Network
-    api 'com.google.ads.mediation:mintegral:17.1.41.0'
-    api 'com.google.ads.mediation:pangle:8.0.0.4.0'
-    api 'com.unity3d.ads:unity-ads:4.16.5'
-    api 'com.google.ads.mediation:unity:4.17.0.0'
-    api 'com.facebook.android:audience-network-sdk:6.21.0'   // pulled by :facebook adapter, declared explicit
+    api('com.google.ads.mediation:applovin:13.6.2.0')        { exclude group: 'com.google.android.gms', module: 'play-services-ads-api' }
+    api('com.google.ads.mediation:inmobi:11.2.0.0')          { exclude group: 'com.google.android.gms', module: 'play-services-ads-api' }
+    api('com.google.ads.mediation:ironsource:9.4.0.0')       { exclude group: 'com.google.android.gms', module: 'play-services-ads-api' }
+    api('com.google.ads.mediation:vungle:7.7.2.0')           { exclude group: 'com.google.android.gms', module: 'play-services-ads-api' } // Liftoff Monetize
+    api('com.google.ads.mediation:facebook:6.21.0.2')        { exclude group: 'com.google.android.gms', module: 'play-services-ads-api' } // Meta Audience Network
+    api('com.google.ads.mediation:mintegral:17.1.41.0')      { exclude group: 'com.google.android.gms', module: 'play-services-ads-api' }
+    api('com.google.ads.mediation:pangle:8.0.0.4.0')         { exclude group: 'com.google.android.gms', module: 'play-services-ads-api' }
+    api('com.unity3d.ads:unity-ads:4.16.5')                  { exclude group: 'com.google.android.gms', module: 'play-services-ads-api' }
+    api('com.google.ads.mediation:unity:4.17.0.0')           { exclude group: 'com.google.android.gms', module: 'play-services-ads-api' }
+    api('com.facebook.android:audience-network-sdk:6.21.0')  { exclude group: 'com.google.android.gms', module: 'play-services-ads-api' } // pulled by :facebook adapter
 }

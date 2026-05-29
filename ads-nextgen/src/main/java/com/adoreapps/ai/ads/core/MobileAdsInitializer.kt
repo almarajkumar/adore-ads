@@ -1,6 +1,7 @@
 package com.adoreapps.ai.ads.core
 
 import android.content.Context
+import android.content.pm.PackageManager
 import android.util.Log
 import com.google.android.libraries.ads.mobile.sdk.MobileAds
 import com.google.android.libraries.ads.mobile.sdk.initialization.InitializationConfig
@@ -8,59 +9,140 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Drives one-time initialization of the GMA Next-Gen SDK.
  *
- * The next-gen `MobileAds.initialize(...)` call is documented as needing to
- * run on a background thread, so we always dispatch it on [Dispatchers.IO].
- * The completion callback is delivered on whatever thread the SDK uses.
+ * The next-gen `MobileAds.initialize(...)` call must run on a background
+ * thread; we dispatch it on [Dispatchers.IO]. It also throws
+ * `IllegalStateException` if any ad load is attempted before init completes
+ * (legacy queued internally). [runWhenReady] provides a deferred-execution
+ * queue so library load paths can fire even if the calling code races init.
+ *
+ * Unlike the legacy SDK, next-gen has NO `MobileAds.initialize(Context)`
+ * overload that auto-reads the manifest's
+ * `com.google.android.gms.ads.APPLICATION_ID` meta-data — an explicit
+ * [InitializationConfig] with the app ID is required. To preserve drop-in
+ * compatibility with the legacy module (where apps just declared the
+ * meta-data and never called `setApplicationId(...)` on the config), this
+ * initializer reads that meta-data itself when the supplied app ID is empty.
  */
-internal object MobileAdsInitializer {
+object MobileAdsInitializer {
 
     private const val TAG = "AdoreAds-NG-Init"
+    private const val MANIFEST_APP_ID_KEY = "com.google.android.gms.ads.APPLICATION_ID"
+    private const val INIT_WARN_TIMEOUT_MS = 10_000L
 
     private val started = AtomicBoolean(false)
 
     @Volatile
+    @JvmStatic
     var isInitialized: Boolean = false
         private set
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val pending = ConcurrentLinkedQueue<Runnable>()
+    private val warnHandler = android.os.Handler(android.os.Looper.getMainLooper())
 
+    @JvmStatic
     fun initialize(context: Context, appId: String, onComplete: Runnable?) {
         if (isInitialized) {
             onComplete?.run()
             return
         }
         if (!started.compareAndSet(false, true)) {
-            // Init already in flight; deliver completion when it lands.
-            // Simple v1: caller's onComplete is dropped — re-add a listener queue
-            // in a follow-up if we ever start initializing twice in real apps.
             Log.d(TAG, "Init already in progress; ignoring duplicate request")
             return
         }
-        if (appId.isEmpty()) {
-            Log.e(TAG, "applicationId is empty — set it via AdoreAdsConfig.Builder.setApplicationId(...)")
+        val resolvedAppId = if (appId.isEmpty()) readAppIdFromManifest(context) else appId
+        if (resolvedAppId.isEmpty()) {
+            Log.e(TAG, "AdMob APP ID not found. Set it via " +
+                "AdoreAdsConfig.Builder.setApplicationId(...) OR declare " +
+                "<meta-data android:name=\"$MANIFEST_APP_ID_KEY\" .../> in your manifest. " +
+                "Ad loads will remain queued until a valid ID is supplied.")
+            // IMPORTANT: do NOT mark ready / flush — the SDK would throw on every
+            // queued load. Leave init pending so a subsequent fix can re-trigger.
+            started.set(false)
             onComplete?.run()
             return
         }
         val start = System.currentTimeMillis()
+        Log.i("AdsDebug", "[init] MobileAds.initialize START | appId=$resolvedAppId")
+
+        // Pure warning timer — if init takes longer than expected, log a hint
+        // but DO NOT flush the queue (the SDK still isn't ready, so flushed
+        // actions would crash).
+        val warn = Runnable {
+            if (!isInitialized) {
+                Log.w(TAG, "MobileAds.initialize still pending after ${INIT_WARN_TIMEOUT_MS}ms — " +
+                    "check the app ID + network. Queued actions: ${pending.size}")
+            }
+        }
+        warnHandler.postDelayed(warn, INIT_WARN_TIMEOUT_MS)
+
         scope.launch {
             try {
-                val config = InitializationConfig.Builder(appId).build()
+                val config = InitializationConfig.Builder(resolvedAppId).build()
                 MobileAds.initialize(context.applicationContext, config) { _ ->
-                    isInitialized = true
                     val duration = System.currentTimeMillis() - start
-                    Log.i(TAG, "Next-Gen MobileAds initialized in ${duration}ms")
+                    Log.i("AdsDebug", "[init] Next-Gen MobileAds initialized in ${duration}ms")
+                    warnHandler.removeCallbacks(warn)
+                    markReadyAndFlush()
                     onComplete?.run()
                 }
             } catch (t: Throwable) {
-                Log.e(TAG, "MobileAds.initialize failed", t)
+                Log.e(TAG, "MobileAds.initialize threw", t)
+                warnHandler.removeCallbacks(warn)
                 started.set(false)
                 onComplete?.run()
+                // Don't mark ready — SDK isn't usable; let queued ops stay queued
+                // for a future retry.
             }
+        }
+    }
+
+    /**
+     * Execute [action] now if [isInitialized], else queue it. Queued actions
+     * fire in FIFO order once MobileAds initialization completes.
+     */
+    @JvmStatic
+    fun runWhenReady(action: Runnable) {
+        if (isInitialized) {
+            try { action.run() } catch (t: Throwable) { Log.e(TAG, "ready action threw", t) }
+            return
+        }
+        pending.offer(action)
+        Log.d("AdsDebug", "[init] Queued ad-load (waiting for MobileAds init) — queue=${pending.size}")
+    }
+
+    private fun markReadyAndFlush() {
+        isInitialized = true
+        val n = pending.size
+        while (true) {
+            val r = pending.poll() ?: break
+            try { r.run() } catch (t: Throwable) { Log.e(TAG, "queued action threw", t) }
+        }
+        if (n > 0) Log.i("AdsDebug", "[init] Flushed $n queued ad-load(s)")
+    }
+
+    private fun readAppIdFromManifest(context: Context): String {
+        return try {
+            val pm = context.packageManager
+            val ai = pm.getApplicationInfo(context.packageName, PackageManager.GET_META_DATA)
+            val md = ai.metaData ?: return ""
+            val v = md.get(MANIFEST_APP_ID_KEY)
+            when (v) {
+                is String -> v
+                is Int -> context.getString(v) // android:value="@string/..."
+                else -> ""
+            }.also {
+                if (it.isNotEmpty()) Log.i(TAG, "App ID resolved from manifest meta-data")
+            }
+        } catch (t: Throwable) {
+            Log.w(TAG, "readAppIdFromManifest failed: ${t.message}")
+            ""
         }
     }
 }

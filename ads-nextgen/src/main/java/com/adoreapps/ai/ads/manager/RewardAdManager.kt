@@ -1,5 +1,7 @@
 package com.adoreapps.ai.ads.manager
 
+import com.adoreapps.ai.ads.core.MobileAdsInitializer
+
 import android.app.Activity
 import android.os.Handler
 import android.os.Looper
@@ -237,6 +239,7 @@ object RewardAdManager {
         Log.d(TAG, "Loading reward $adUnitId (${index + 1}/${ids.size}) for '$placementKey'")
         val loadStart = System.currentTimeMillis()
 
+        MobileAdsInitializer.runWhenReady {
         RewardedAd.load(
             AdRequest.Builder(adUnitId).build(),
             object : AdLoadCallback<RewardedAd> {
@@ -263,6 +266,7 @@ object RewardAdManager {
                 }
             },
         )
+        }
     }
 
     private fun showOnMain(

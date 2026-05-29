@@ -1,5 +1,7 @@
 package com.adoreapps.ai.ads.manager
 
+import com.adoreapps.ai.ads.core.MobileAdsInitializer
+
 import android.app.Activity
 import android.content.Context
 import android.os.Handler
@@ -144,8 +146,29 @@ object InterstitialAdManager {
         } else {
             placement.adUnitIds.distinct()
         }
-        // Serve from the preload pool if available (instant show, no cold load).
         val ctx = activity.applicationContext
+        // v1.0.16 — placements opted into the shared global preloader consume
+        // from one app-wide queue (single ad unit), then fall back to the
+        // default ad pool. Placements not opted in keep the on-demand waterfall.
+        if (placement.isPreloadEnabled) {
+            Log.d("AdsDebug", "[inter] $placementKey preloadEnabled — trying global preloader")
+            AdPreloadManager.pollGlobalInterstitial()?.let { preloaded ->
+                FirebaseAnalyticsEvents.getInstance().logCacheHit(ctx, placementKey, "global", AdType.INTERSTITIAL)
+                mainHandler.post { showOnMain(activity, preloaded, placementKey, "global", adFinished, null) }
+                return
+            }
+            // Global miss -> default pool fallback
+            DefaultAdPool.consumeDefaultInterstitialAd(activity)?.let { pooled ->
+                Log.d("AdsDebug", "[inter] $placementKey global MISS — using DefaultAdPool")
+                FirebaseAnalyticsEvents.getInstance().logFallbackUsed(ctx, placementKey, "", AdType.INTERSTITIAL, "default_pool")
+                mainHandler.post { showOnMain(activity, pooled, placementKey, "", adFinished, null) }
+                return
+            }
+            Log.w("AdsDebug", "[inter] $placementKey preloadEnabled but no ad anywhere (global MISS + pool empty)")
+            mainHandler.post { adFinished.onAdFailed() }
+            return
+        }
+        // preloadEnabled=false → existing per-placement preload poll + waterfall.
         AdPreloadManager.pollInterstitial(ctx, placementKey)?.let { preloaded ->
             FirebaseAnalyticsEvents.getInstance()
                 .logCacheHit(ctx, placementKey, ids.firstOrNull() ?: "", AdType.INTERSTITIAL)
@@ -200,6 +223,32 @@ object InterstitialAdManager {
             placement.adUnitIds.distinct()
         }
         val ctx = activity.applicationContext
+        if (placement.isPreloadEnabled) {
+            Log.d("AdsDebug", "[inter] $placementKey preloadEnabled — trying global preloader (callback variant)")
+            AdPreloadManager.pollGlobalInterstitial()?.let { preloaded ->
+                FirebaseAnalyticsEvents.getInstance().logCacheHit(ctx, placementKey, "global", AdType.INTERSTITIAL)
+                mainHandler.post {
+                    callback.onResultInterstitialAd(ApInterstitialAd(preloaded))
+                    showOnMain(activity, preloaded, placementKey, "global", null, callback)
+                }
+                return
+            }
+            DefaultAdPool.consumeDefaultInterstitialAd(activity)?.let { pooled ->
+                Log.d("AdsDebug", "[inter] $placementKey global MISS — using DefaultAdPool (callback variant)")
+                FirebaseAnalyticsEvents.getInstance().logFallbackUsed(ctx, placementKey, "", AdType.INTERSTITIAL, "default_pool")
+                mainHandler.post {
+                    callback.onResultInterstitialAd(ApInterstitialAd(pooled))
+                    showOnMain(activity, pooled, placementKey, "", null, callback)
+                }
+                return
+            }
+            Log.w("AdsDebug", "[inter] $placementKey preloadEnabled but no ad anywhere (callback variant)")
+            mainHandler.post {
+                callback.onAdFailedToLoad(ApAdError.unknown("no ad available"))
+                callback.onNextScreen()
+            }
+            return
+        }
         AdPreloadManager.pollInterstitial(ctx, placementKey)?.let { preloaded ->
             FirebaseAnalyticsEvents.getInstance()
                 .logCacheHit(ctx, placementKey, ids.firstOrNull() ?: "", AdType.INTERSTITIAL)
@@ -259,6 +308,7 @@ object InterstitialAdManager {
         }
         mainHandler.postDelayed(timeoutRunnable, interstitialTimeoutMs)
 
+        MobileAdsInitializer.runWhenReady {
         InterstitialAd.load(
             AdRequest.Builder(adUnitId).build(),
             object : AdLoadCallback<InterstitialAd> {
@@ -291,6 +341,7 @@ object InterstitialAdManager {
                 }
             },
         )
+        }
     }
 
     private fun showOnMain(

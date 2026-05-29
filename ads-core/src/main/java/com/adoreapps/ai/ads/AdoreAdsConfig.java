@@ -40,6 +40,11 @@ public class AdoreAdsConfig {
     // Preloading
     private final boolean preloadingEnabled;
     private final int preloadBufferSize;
+    /** v1.0.16 — single ad unit ID used by the app-wide Google
+     *  InterstitialAdPreloader. All placements with
+     *  {@code PlacementConfig.preloadEnabled = true} consume this shared
+     *  preloaded ad. Splash and other on-demand placements ignore it. */
+    private final String globalInterstitialPreloadAdId;
 
     // Remote Config
     private final boolean remoteConfigEnabled;
@@ -94,6 +99,7 @@ public class AdoreAdsConfig {
         this.facebookEnabled = builder.facebookEnabled;
         this.preloadingEnabled = builder.preloadingEnabled;
         this.preloadBufferSize = builder.preloadBufferSize;
+        this.globalInterstitialPreloadAdId = builder.globalInterstitialPreloadAdId;
         this.remoteConfigEnabled = builder.remoteConfigEnabled;
         this.remoteConfigDefaultsResId = builder.remoteConfigDefaultsResId;
         this.nativePlacements = builder.nativePlacements;
@@ -135,6 +141,7 @@ public class AdoreAdsConfig {
 
     public boolean isPreloadingEnabled() { return preloadingEnabled; }
     public int getPreloadBufferSize() { return preloadBufferSize; }
+    public String getGlobalInterstitialPreloadAdId() { return globalInterstitialPreloadAdId; }
 
     public boolean isRemoteConfigEnabled() { return remoteConfigEnabled; }
     public @XmlRes int getRemoteConfigDefaultsResId() { return remoteConfigDefaultsResId; }
@@ -191,6 +198,7 @@ public class AdoreAdsConfig {
 
         private boolean preloadingEnabled = false;
         private int preloadBufferSize = 2;
+        private String globalInterstitialPreloadAdId = "";
 
         private boolean remoteConfigEnabled = false;
         private @XmlRes int remoteConfigDefaultsResId = 0;
@@ -260,6 +268,14 @@ public class AdoreAdsConfig {
         public Builder setFacebookEnabled(boolean enabled) { this.facebookEnabled = enabled; return this; }
 
         public Builder setPreloadingEnabled(boolean enabled) { this.preloadingEnabled = enabled; return this; }
+
+        /** v1.0.16 — single ad unit ID for the app-wide Google
+         *  InterstitialAdPreloader. Empty = disable the global preloader (every
+         *  placement uses on-demand load). */
+        public Builder setGlobalInterstitialPreloadAdId(String adUnitId) {
+            this.globalInterstitialPreloadAdId = adUnitId != null ? adUnitId : "";
+            return this;
+        }
 
         public Builder setPreloadBufferSize(int size) {
             this.preloadBufferSize = Math.max(1, Math.min(4, size));

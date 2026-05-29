@@ -173,6 +173,48 @@ class AdoreAds private constructor() {
         applyPlacementOverrides("reward", cfg.rewardPlacements)
         applyPlacementOverrides("banner", cfg.bannerPlacements)
 
+        // --- Global interstitial preloader (Remote Config driven) ---
+        // Keys:
+        //   enable_inter_ad_preloading (bool) — turn the shared Google preloader on/off
+        //   ad_preloading_inter_unit  (string) — ad unit ID to use for the preloader
+        // Behaviour:
+        //   - When enabled AND unit is non-empty: (re)start the global preloader
+        //     and flip `preloadEnabled=true` on every interstitial placement
+        //     EXCEPT any whose key contains "splash" (case-insensitive). Splash
+        //     stays on-demand because it's used once per session.
+        //   - Otherwise: destroy the global preloader and set every interstitial
+        //     placement's `preloadEnabled=false`.
+        // Skip the global-preloader block entirely if RC has nothing for these
+        // keys yet (source == STATIC). That avoids destroying an already-running
+        // preloader during the initial defaults-only pass, before the real RC
+        // values have activated.
+        val rcHasInterKeys = rcm.hasKey("enable_inter_ad_preloading") ||
+            rcm.hasKey("ad_preloading_inter_unit")
+        val interPreloadEnabled = rcm.getBoolean("enable_inter_ad_preloading", false)
+        val rcInterPreloadUnit = rcm.getString("ad_preloading_inter_unit", "")
+        val interPreloadUnit = if (cfg.isUseTestAdIds && rcInterPreloadUnit.isNotEmpty()) {
+            com.adoreapps.ai.ads.settings.AdConstants.TEST_INTERSTITIAL_AD_ID
+        } else rcInterPreloadUnit
+        if (!rcHasInterKeys) {
+            Log.d("AdsDebug", "[RC] global inter preload keys not yet activated — leaving current state untouched")
+        } else if (interPreloadEnabled && interPreloadUnit.isNotEmpty()) {
+            // startGlobalInterstitial is idempotent: no-op if already running
+            // with the same unit; auto-destroys + restarts if unit changed.
+            AdPreloadManager.startGlobalInterstitial(app, interPreloadUnit, cfg.preloadBufferSize)
+            var optedIn = 0
+            var splashSkipped = 0
+            for ((key, pc) in cfg.interstitialPlacements) {
+                val isSplash = key.lowercase().contains("splash")
+                pc.isPreloadEnabled = !isSplash
+                if (isSplash) splashSkipped++ else optedIn++
+            }
+            Log.i("AdsDebug", "[RC] global inter preload ENABLED | unit=$interPreloadUnit | optedIn=$optedIn | splashSkipped=$splashSkipped")
+        } else {
+            AdPreloadManager.destroyGlobalInterstitial()
+            for ((_, pc) in cfg.interstitialPlacements) pc.isPreloadEnabled = false
+            Log.i("AdsDebug", "[RC] global inter preload DISABLED (enabled=$interPreloadEnabled, unit='${interPreloadUnit}')")
+        }
+
         // Re-push updated placements to managers
         NativeAdManager.populateFromConfig(cfg)
         BannerAdManager.populateFromConfig(cfg)
@@ -323,21 +365,40 @@ class AdoreAds private constructor() {
             }
         }
 
-        /** Warm the preload pool for every enabled interstitial + reward placement. */
+        /**
+         * Warm preload caches:
+         *  - The **shared global Google InterstitialAdPreloader** (single ad
+         *    unit, app-wide) if [AdoreAdsConfig.globalInterstitialPreloadAdId]
+         *    is set. Placements with `PlacementConfig.preloadEnabled = true`
+         *    consume from this queue (with DefaultAdPool as fallback).
+         *  - Per-placement reward preloaders (existing behaviour).
+         *  - Per-placement interstitial preloaders ONLY for placements that
+         *    are NOT opted into the global preloader, so on-demand placements
+         *    can still warm if the app sets them up explicitly. Splash and
+         *    other placements with `preloadEnabled=false` default to no warm
+         *    here — the app calls `loadAndShowByPlacement` on demand.
+         */
         @JvmStatic
         private fun startPreloading(application: Application, config: AdoreAdsConfig) {
             val buffer = config.preloadBufferSize
-            for ((key, pc) in config.interstitialPlacements) {
-                if (pc.isEnabled && pc.adUnitIds.isNotEmpty()) {
-                    AdPreloadManager.startInterstitial(application, key, pc.adUnitIds[0], buffer)
-                }
+            // 1) Shared global interstitial preloader (one ad unit, shared).
+            val rawGlobalUnit = config.globalInterstitialPreloadAdId
+            val globalUnit = if (config.isUseTestAdIds && !rawGlobalUnit.isNullOrEmpty()) {
+                com.adoreapps.ai.ads.settings.AdConstants.TEST_INTERSTITIAL_AD_ID
+            } else rawGlobalUnit
+            if (!globalUnit.isNullOrEmpty()) {
+                Log.i("AdsDebug", "[preload] global interstitial unit=$globalUnit (testIds=${config.isUseTestAdIds})")
+                AdPreloadManager.startGlobalInterstitial(application, globalUnit, buffer)
+            } else {
+                Log.d("AdsDebug", "[preload] global interstitial preloader skipped — no globalInterstitialPreloadAdId set")
             }
+            // 2) Reward preloaders (per-placement; unchanged).
             for ((key, pc) in config.rewardPlacements) {
                 if (pc.isEnabled && pc.adUnitIds.isNotEmpty()) {
                     AdPreloadManager.startReward(application, key, pc.adUnitIds[0], buffer)
                 }
             }
-            Log.i(TAG, "Ad preloading started (buffer=$buffer)")
+            Log.i("AdsDebug", "[preload] startPreloading complete | globalInter=${if (!globalUnit.isNullOrEmpty()) "on" else "off"} reward=${config.rewardPlacements.size} buffer=$buffer")
         }
     }
 }

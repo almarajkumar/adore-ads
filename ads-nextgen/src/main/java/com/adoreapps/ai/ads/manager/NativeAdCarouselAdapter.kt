@@ -53,10 +53,14 @@ class NativeAdCarouselAdapter(
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): CarouselViewHolder {
+        // ViewPager2 strict-checks that pages fill BOTH dimensions with
+        // match_parent. The page itself hosts the inflated ad layout; the
+        // outer ViewPager2 (in adore_native_carousel.xml) is wrap_content so
+        // the carousel sizes to the inflated layout's natural height.
         val page = FrameLayout(parent.context).apply {
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
             )
         }
         return CarouselViewHolder(page)

@@ -1,5 +1,7 @@
 package com.adoreapps.ai.ads.core
 
+import com.adoreapps.ai.ads.core.MobileAdsInitializer
+
 import android.app.Activity
 import android.app.Application
 import android.os.Bundle
@@ -146,6 +148,7 @@ object AppOpenAdManager : Application.ActivityLifecycleCallbacks, DefaultLifecyc
         Log.d(TAG, "Loading app open $adUnitId (${index + 1}/${ids.size})")
         val loadStart = System.currentTimeMillis()
 
+        MobileAdsInitializer.runWhenReady {
         AppOpenAd.load(
             AdRequest.Builder(adUnitId).build(),
             object : AdLoadCallback<AppOpenAd> {
@@ -172,6 +175,7 @@ object AppOpenAdManager : Application.ActivityLifecycleCallbacks, DefaultLifecyc
                 }
             },
         )
+        }
     }
 
     /** Show the cached ad now if available + appropriate. */

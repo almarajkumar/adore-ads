@@ -1,5 +1,7 @@
 package com.adoreapps.ai.ads.manager
 
+import com.adoreapps.ai.ads.core.MobileAdsInitializer
+
 import android.app.Activity
 import android.os.Bundle
 import android.os.Handler
@@ -183,7 +185,47 @@ object BannerAdManager {
                     "requests. Use the legacy :ads module for collapsible placements.",
             )
         }
-        loadWaterfall(activity, ids, 0, placementKey, container, adSize, collapsible)
+        loadWaterfall(activity, ids, 0, placementKey, container, adSize, collapsible, null)
+    }
+
+    /**
+     * Variant with an [com.adoreapps.ai.ads.AdCallback] outcome hook. The
+     * callback fires `onAdLoaded()` on the first successful floor and
+     * `onAdFailedToLoad(error)` when the waterfall (and any gating) fails —
+     * letting hosts hide shimmer placeholders on either path.
+     */
+    @JvmStatic
+    fun loadAndShowBannerAd(
+        activity: Activity,
+        placementKey: String,
+        container: FrameLayout,
+        size: BannerSize,
+        callback: com.adoreapps.ai.ads.AdCallback,
+    ) {
+        val appCtx = activity.applicationContext
+        if (PurchaseManager.getInstance().isPurchased) {
+            FirebaseAnalyticsEvents.getInstance().logShowBlocked(appCtx, placementKey, AdType.BANNER, "premium")
+            container.removeAllViews(); container.visibility = View.GONE
+            mainHandler.post { callback.onAdFailedToLoad(ApAdError.unknown("premium")) }
+            return
+        }
+        if (!ConsentManager.getInstance(activity).canRequestAds()) {
+            FirebaseAnalyticsEvents.getInstance().logShowBlocked(appCtx, placementKey, AdType.BANNER, "no_consent")
+            container.removeAllViews(); container.visibility = View.GONE
+            mainHandler.post { callback.onAdFailedToLoad(ApAdError.unknown("no_consent")) }
+            return
+        }
+        val placement = placements[placementKey]
+        if (placement == null || !placement.isEnabled || placement.adUnitIds.isEmpty()) {
+            FirebaseAnalyticsEvents.getInstance().logShowBlocked(appCtx, placementKey, AdType.BANNER, "no_ad_units")
+            container.removeAllViews(); container.visibility = View.GONE
+            mainHandler.post { callback.onAdFailedToLoad(ApAdError.unknown("no_ad_units")) }
+            return
+        }
+        val ids = if (useTestAdIds) listOf(AdConstants.TEST_BANNER_AD_ID) else placement.adUnitIds.distinct()
+        val adSize = mapToAdSize(activity, size)
+        val collapsible = placement.collapsibleAnchor.value()
+        loadWaterfall(activity, ids, 0, placementKey, container, adSize, collapsible, callback)
     }
 
     private fun loadWaterfall(
@@ -194,12 +236,14 @@ object BannerAdManager {
         container: FrameLayout,
         adSize: AdSize,
         collapsible: String?,
+        callback: com.adoreapps.ai.ads.AdCallback?,
     ) {
         if (index >= ids.size) {
             Log.w(TAG, "Banner waterfall exhausted for '$placementKey'")
             mainHandler.post {
                 container.removeAllViews()
                 container.visibility = View.GONE
+                callback?.onAdFailedToLoad(ApAdError.unknown("Banner waterfall exhausted"))
             }
             return
         }
@@ -227,6 +271,7 @@ object BannerAdManager {
             }
             .build()
 
+        MobileAdsInitializer.runWhenReady {
         adView.loadAd(
             request,
             object : AdLoadCallback<BannerAd> {
@@ -236,6 +281,7 @@ object BannerAdManager {
                         ctx, placementKey, adUnitId, AdType.BANNER,
                         System.currentTimeMillis() - loadStart,
                     )
+                    mainHandler.post { callback?.onAdLoaded() }
                     val isCollapsible = runCatching { ad.isCollapsible() }.getOrDefault(false)
                     val loadedSize = ad.getAdSize()
                     Log.i(
@@ -324,10 +370,11 @@ object BannerAdManager {
                         -1, "${adError.code.name}: ${adError.message ?: "load failed"}",
                         System.currentTimeMillis() - loadStart,
                     )
-                    loadWaterfall(activity, ids, index + 1, placementKey, container, adSize, collapsible)
+                    loadWaterfall(activity, ids, index + 1, placementKey, container, adSize, collapsible, callback)
                 }
             },
         )
+        }
     }
 
     /**
