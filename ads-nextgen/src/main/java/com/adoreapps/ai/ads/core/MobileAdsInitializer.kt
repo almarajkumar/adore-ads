@@ -84,6 +84,11 @@ object MobileAdsInitializer {
 
         scope.launch {
             try {
+                // Pangle "Personalized Ads" consent, derived from the UMP-written IAB TCF
+                // state. Must be set BEFORE the Pangle adapter initializes (i.e. before
+                // MobileAds.initialize), or it isn't honored for this session.
+                applyPangleConsent(context.applicationContext)
+
                 // setNativeValidatorDisabled(): Next-Gen replacement for the legacy
                 // `com.google.android.gms.ads.flag.NATIVE_AD_DEBUGGER_ENABLED` manifest flag,
                 // which the Next-Gen SDK ignores. Suppresses the on-screen native ad validator
@@ -119,6 +124,32 @@ object MobileAdsInitializer {
                 // for a future retry.
             }
         }
+    }
+
+    /**
+     * Set Pangle's "Personalized Ads" consent from the UMP-written IAB TCF state.
+     *
+     * UMP stores the consent decision in the default SharedPreferences as the standard
+     * IAB TCF keys. We treat personalized ads as allowed when GDPR doesn't apply, or when
+     * the user granted TCF purposes 1 (store/access), 3 (create personalised-ads profile)
+     * and 4 (select personalised ads). No-op (logged) if the Pangle adapter/SDK isn't on
+     * the classpath, so this is safe in apps that don't bundle Pangle.
+     */
+    private fun applyPangleConsent(context: Context) {
+        runCatching {
+            val prefs = context.getSharedPreferences(
+                context.packageName + "_preferences", Context.MODE_PRIVATE)
+            val gdprApplies = prefs.getInt("IABTCF_gdprApplies", 0)
+            val purposes = prefs.getString("IABTCF_PurposeConsents", "") ?: ""
+            val personalized = gdprApplies != 1 ||
+                (purposes.length >= 4 && purposes[0] == '1' && purposes[2] == '1' && purposes[3] == '1')
+            val value = if (personalized)
+                com.bytedance.sdk.openadsdk.api.PAGConstant.PAGPAConsentType.PAG_PA_CONSENT_TYPE_CONSENT
+            else
+                com.bytedance.sdk.openadsdk.api.PAGConstant.PAGPAConsentType.PAG_PA_CONSENT_TYPE_NO_CONSENT
+            com.google.ads.mediation.pangle.PangleMediationAdapter.setPAConsent(value)
+            Log.i(TAG, "Pangle PA consent=$personalized (gdprApplies=$gdprApplies)")
+        }.onFailure { Log.w(TAG, "Pangle PA consent set skipped: ${it.message}") }
     }
 
     /**
