@@ -18,8 +18,11 @@ import com.adoreapps.ai.ads.manager.InterstitialAdManager
 import com.adoreapps.ai.ads.manager.NativeAdManager
 import com.adoreapps.ai.ads.manager.RewardAdManager
 import com.adoreapps.ai.ads.settings.AdSettingsStore
+import com.adoreapps.ai.ads.settings.CollapsibleAnchor
 import com.adoreapps.ai.ads.utils.RemoteConfigManager
 import com.adoreapps.ai.ads.settings.BannerSize
+import org.json.JSONException
+import org.json.JSONObject
 
 /**
  * Main entry point for the Adore Ads Next-Gen library.
@@ -225,10 +228,22 @@ class AdoreAds private constructor() {
     }
 
     /**
-     * Apply per-placement Remote Config overrides. Honours explicit custom
-     * keys ({@code remoteEnabledKey} / {@code remoteAdUnitsKey}) when set,
-     * otherwise falls back to the auto-derived
-     * {@code ad_{type}_{position}_enabled} / {@code _ads} pattern.
+     * Apply per-placement Remote Config overrides. Three layered key conventions
+     * are checked, in order:
+     *
+     *  1. Custom narrow keys: {@code remoteEnabledKey} / {@code remoteAdUnitsKey} —
+     *     legacy app-side opt-in for separate boolean + ad-list RC keys.
+     *  2. Auto-derived narrow keys: {@code ad_{type}_{position}_enabled} /
+     *     {@code _ads} (position from {@link #toShortPosition}).
+     *  3. Full-JSON RC value at the placement key (or {@code pc.remoteConfigKey}
+     *     when explicitly set). The RC value is parsed as a placement JSON
+     *     object and every field is mirrored onto the placement —
+     *     {@code carousel}, {@code carousel_*}, {@code bypass_cooldown_check},
+     *     {@code smart_refresh}, {@code collapsible_anchor}, plus {@code enabled}
+     *     and {@code ad_ids}. This is the only path that lets remote config
+     *     toggle behaviour fields that the narrow keys cannot express.
+     *
+     * Steps 1+2 set {@code enabled} / {@code ad_units}; step 3 overrides on top.
      */
     private fun applyPlacementOverrides(type: String, placements: Map<String, PlacementConfig>?) {
         if (placements == null) return
@@ -247,7 +262,74 @@ class AdoreAds private constructor() {
                 val remoteIds = parseAdIdsValue(raw)
                 if (remoteIds.isNotEmpty()) pc.setAdUnitIds(remoteIds)
             }
+
+            // Step 3: full-JSON merge. Mutates the existing PlacementConfig in place,
+            // so the override survives any subsequent populateFromConfig() call (both
+            // maps reference the same PC object).
+            val fullJsonKey = if (pc.hasRemoteConfigKey()) pc.remoteConfigKey else key
+            val fullJson = rcm.getString(fullJsonKey, "")
+            if (!fullJson.isNullOrBlank() && fullJson.trim().startsWith("{")) {
+                mergeFullJsonOnto(pc, fullJson, key)
+            }
         }
+    }
+
+    /**
+     * Mirror a full placement JSON object onto [target] in place. Silently no-op on
+     * parse failure (logs a warning); ignores unknown fields so future SDK additions
+     * stay backward-compatible.
+     */
+    private fun mergeFullJsonOnto(target: PlacementConfig, json: String, placementKey: String) {
+        val obj: JSONObject = try {
+            JSONObject(json)
+        } catch (e: JSONException) {
+            Log.w(TAG, "Full-JSON RC merge failed for $placementKey: ${e.message}")
+            return
+        }
+        if (obj.has("enabled")) target.isEnabled = obj.optBoolean("enabled", target.isEnabled)
+        if (obj.has("ad_ids")) {
+            val arr = obj.optJSONArray("ad_ids")
+            if (arr != null) {
+                val ids = RemoteAdUnit.toSortedAdIds(arr.toString())
+                if (ids.isNotEmpty()) target.setAdUnitIds(ids)
+            }
+        }
+        if (obj.has("carousel")) target.setCarousel(obj.optBoolean("carousel", target.isCarousel))
+        if (obj.has("carousel_slide_interval_seconds")) {
+            target.setCarouselSlideIntervalSeconds(
+                obj.optInt("carousel_slide_interval_seconds", target.carouselSlideIntervalSeconds),
+            )
+        }
+        if (obj.has("carousel_circular")) {
+            target.setCarouselCircular(obj.optBoolean("carousel_circular", target.isCarouselCircular))
+        }
+        if (obj.has("carousel_auto_refresh_enabled")) {
+            target.setCarouselAutoRefreshEnabled(
+                obj.optBoolean("carousel_auto_refresh_enabled", target.isCarouselAutoRefreshEnabled),
+            )
+        }
+        if (obj.has("bypass_cooldown_check")) {
+            target.setBypassCooldownCheck(
+                obj.optBoolean("bypass_cooldown_check", target.isBypassCooldownCheck),
+            )
+        }
+        if (obj.has("smart_refresh")) {
+            target.setSmartRefresh(obj.optBoolean("smart_refresh", target.isSmartRefresh))
+        }
+        if (obj.has("collapsible_anchor")) {
+            val raw = obj.optString("collapsible_anchor", "")
+            if (raw.isNotEmpty()) {
+                runCatching {
+                    target.setCollapsibleAnchor(CollapsibleAnchor.valueOf(raw.trim().uppercase()))
+                }
+            }
+        }
+        Log.d(
+            "AdsDebug",
+            "[RC] full-JSON merged for $placementKey " +
+                "| carousel=${target.isCarousel} enabled=${target.isEnabled} " +
+                "units=${target.adUnitIds?.size ?: 0}",
+        )
     }
 
     companion object {
@@ -279,15 +361,45 @@ class AdoreAds private constructor() {
                 .filter { it.isNotEmpty() }
         }
 
-        /** "NATIVE_HOME" → "home", "INTER_SAVE" → "save", passthrough otherwise. */
+        /**
+         * Normalize a placement key into the short "position" used in auto-derived
+         * Remote Config keys (`ad_<type>_<position>_enabled` / `_ads`).
+         *
+         * Accepted input shapes (all collapse to the same position):
+         *   - `NATIVE_HOME`               → `home`
+         *   - `native_home`               → `home`
+         *   - `ad_native_home_config`     → `home`   (app's convention)
+         *   - `ad_inter_save_config`      → `save`
+         *   - `home`                      → `home`   (already short)
+         *
+         * Without this normalization, app-side keys like `ad_native_home_config` would
+         * be concatenated with the `ad_<type>_` prefix again, producing nonsense RC
+         * keys like `ad_native_ad_native_home_config_enabled` that never match anything.
+         */
         @JvmStatic
         fun toShortPosition(placementKey: String?): String {
             if (placementKey == null) return ""
-            val lower = placementKey.lowercase()
-            for (prefix in arrayOf("native_", "inter_", "reward_", "banner_")) {
-                if (lower.startsWith(prefix)) return lower.substring(prefix.length)
+            var s = placementKey.lowercase()
+            // Strip the long-form `ad_<type>_` prefix first (app's convention).
+            for (prefix in arrayOf("ad_native_", "ad_inter_", "ad_reward_", "ad_banner_")) {
+                if (s.startsWith(prefix)) {
+                    s = s.substring(prefix.length)
+                    break
+                }
             }
-            return lower
+            // Then strip the short-form `<type>_` prefix (legacy convention).
+            for (prefix in arrayOf("native_", "inter_", "reward_", "banner_")) {
+                if (s.startsWith(prefix)) {
+                    s = s.substring(prefix.length)
+                    break
+                }
+            }
+            // Drop the trailing `_config` suffix that the app's JSON uses.
+            val configSuffix = "_config"
+            if (s.endsWith(configSuffix) && s.length > configSuffix.length) {
+                s = s.substring(0, s.length - configSuffix.length)
+            }
+            return s
         }
 
         @JvmStatic
@@ -360,8 +472,16 @@ class AdoreAds private constructor() {
             }
 
             // --- Remote config auto-fetch ---
+            // If the app already fetched + activated Remote Config before calling init()
+            // (recommended pattern — guarantees first-install values are present BEFORE
+            // placements are read), skip the redundant network fetch and just apply the
+            // already-activated values once. Otherwise kick off the fetch ourselves.
             if (config.isRemoteConfigEnabled) {
-                ads.fetchRemoteConfig(null)
+                if (RemoteConfigManager.getInstance().isRemoteConfigReady) {
+                    ads.applyRemoteConfig()
+                } else {
+                    ads.fetchRemoteConfig(null)
+                }
             }
         }
 

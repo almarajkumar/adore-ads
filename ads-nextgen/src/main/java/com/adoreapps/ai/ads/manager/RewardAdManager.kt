@@ -56,9 +56,23 @@ object RewardAdManager {
         Log.i(TAG, "Populated ${placements.size} reward placement(s) | testIds=$useTestAdIds")
     }
 
+    /**
+     * Register or replace a placement at runtime. Mirrors into the source
+     * [AdoreAdsConfig.rewardPlacements] map so subsequent [populateFromConfig]
+     * calls don't silently revert the override.
+     */
     @JvmStatic
     fun addPlacement(key: String, config: PlacementConfig) {
         placements[key] = config
+        try {
+            val src = com.adoreapps.ai.ads.AdoreAds.getInstance().getConfig()?.rewardPlacements
+            if (src is MutableMap<*, *>) {
+                @Suppress("UNCHECKED_CAST")
+                (src as MutableMap<String, PlacementConfig>)[key] = config
+            }
+        } catch (t: Throwable) {
+            Log.w(TAG, "addPlacement source-config mirror failed for $key", t)
+        }
     }
 
     @JvmStatic

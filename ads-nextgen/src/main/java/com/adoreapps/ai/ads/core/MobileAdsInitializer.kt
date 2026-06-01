@@ -84,10 +84,28 @@ object MobileAdsInitializer {
 
         scope.launch {
             try {
-                val config = InitializationConfig.Builder(resolvedAppId).build()
+                // setNativeValidatorDisabled(): Next-Gen replacement for the legacy
+                // `com.google.android.gms.ads.flag.NATIVE_AD_DEBUGGER_ENABLED` manifest flag,
+                // which the Next-Gen SDK ignores. Suppresses the on-screen native ad validator
+                // overlay (shown on test devices). Safe in production — the validator never
+                // renders for real users; this only stops it on registered test devices.
+                val config = InitializationConfig.Builder(resolvedAppId)
+                    .setNativeValidatorDisabled()
+                    .build()
                 MobileAds.initialize(context.applicationContext, config) { _ ->
                     val duration = System.currentTimeMillis() - start
                     Log.i("AdsDebug", "[init] Next-Gen MobileAds initialized in ${duration}ms")
+                    // Per-adapter init status — shows which mediation adapters reached READY.
+                    // An adapter that is NOT_READY (or absent from this map) never enters the
+                    // waterfall/bidding, so it "never triggers" regardless of dashboard setup.
+                    runCatching {
+                        val statusMap = MobileAds.getInitializationStatus()?.adapterStatusMap ?: emptyMap()
+                        Log.i("AdsDebug", "[init] mediation adapters initialized: ${statusMap.size}")
+                        statusMap.forEach { (cls, st) ->
+                            Log.i("AdsDebug", "[init][adapter] $cls -> ${st.initializationState}" +
+                                    " | latency=${st.latency}ms | desc='${st.description}'")
+                        }
+                    }.onFailure { Log.w("AdsDebug", "[init] adapter-status dump failed: ${it.message}") }
                     warnHandler.removeCallbacks(warn)
                     markReadyAndFlush()
                     onComplete?.run()
