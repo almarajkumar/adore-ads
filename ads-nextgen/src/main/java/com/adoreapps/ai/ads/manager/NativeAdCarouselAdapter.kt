@@ -40,6 +40,9 @@ class NativeAdCarouselAdapter(
     }
 
     fun setAds(newAds: List<NativeAd>) {
+        // Destroy outgoing ads that aren't being reused so their resources aren't leaked
+        // (e.g. the default-pool ad when the real carousel ads replace it).
+        for (old in ads) if (old !in newAds) runCatching { old.destroy() }
         ads.clear()
         ads.addAll(newAds)
         notifyDataSetChanged()
@@ -48,6 +51,7 @@ class NativeAdCarouselAdapter(
     fun getAdsCount(): Int = ads.size
 
     fun destroy() {
+        for (ad in ads) runCatching { ad.destroy() }
         ads.clear()
         notifyDataSetChanged()
     }

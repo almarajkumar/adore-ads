@@ -239,9 +239,10 @@ class AdoreAds private constructor() {
      *     when explicitly set). The RC value is parsed as a placement JSON
      *     object and every field is mirrored onto the placement —
      *     {@code carousel}, {@code carousel_*}, {@code bypass_cooldown_check},
-     *     {@code smart_refresh}, {@code collapsible_anchor}, plus {@code enabled}
-     *     and {@code ad_ids}. This is the only path that lets remote config
-     *     toggle behaviour fields that the narrow keys cannot express.
+     *     {@code smart_refresh}, {@code collapsible_anchor},
+     *     {@code is_set_aspect_ratio}, {@code media_aspect_ratio}, plus
+     *     {@code enabled} and {@code ad_ids}. This is the only path that lets
+     *     remote config toggle behaviour fields that the narrow keys cannot express.
      *
      * Steps 1+2 set {@code enabled} / {@code ad_units}; step 3 overrides on top.
      */
@@ -311,6 +312,19 @@ class AdoreAds private constructor() {
         if (obj.has("bypass_cooldown_check")) {
             target.setBypassCooldownCheck(
                 obj.optBoolean("bypass_cooldown_check", target.isBypassCooldownCheck),
+            )
+        }
+        // Native media aspect ratio. Two fields so the constraint can be switched off without
+        // losing which ratio the slot wants — flip is_set_aspect_ratio to false to restore
+        // unconstrained (maximum-fill) requests while leaving media_aspect_ratio in place.
+        if (obj.has("is_set_aspect_ratio")) {
+            target.setSetAspectRatio(
+                obj.optBoolean("is_set_aspect_ratio", target.isSetAspectRatio),
+            )
+        }
+        if (obj.has("media_aspect_ratio")) {
+            target.setMediaAspectRatio(
+                obj.optString("media_aspect_ratio", target.mediaAspectRatio),
             )
         }
         if (obj.has("smart_refresh")) {

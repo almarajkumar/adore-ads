@@ -22,19 +22,28 @@ import com.adoreapps.ai.ads.wrapper.ApInterstitialAd
 import com.adoreapps.ai.ads.settings.AdConstants
 import com.google.android.libraries.ads.mobile.sdk.common.AdLoadCallback
 import com.google.android.libraries.ads.mobile.sdk.common.AdRequest
+import com.google.android.libraries.ads.mobile.sdk.common.AdValue
 import com.google.android.libraries.ads.mobile.sdk.common.FullScreenContentError
 import com.google.android.libraries.ads.mobile.sdk.common.LoadAdError
 import com.google.android.libraries.ads.mobile.sdk.interstitial.InterstitialAd
 import com.google.android.libraries.ads.mobile.sdk.interstitial.InterstitialAdEventCallback
+import java.util.concurrent.ConcurrentLinkedDeque
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Interstitial ad manager (Next-Gen, AdMob-only).
  *
- * Surface mirrors the legacy `InterstitialAdManager`: load + show by placement,
- * waterfall over the placement's ad unit IDs, post-show cooldown to throttle
- * back-to-back interstitials, per-load timeout, premium/consent gating, and
- * placement-aware Firebase funnel analytics.
+ * On-demand model (no continuous Google preloading):
+ *   1. Gates — premium / consent / placement / cooldown (cooldown bypassable per placement).
+ *   2. **Salvage-first** — reuse any interstitial that was loaded earlier but never shown
+ *      (late fill after budget, or activity gone at show time). Cross-placement, capped, TTL'd.
+ *   3. Optional JIT preload poll — only hits if [AdPreloadManager.startInterstitial] was armed
+ *      for this placement (off by default; the manual/JIT preload path is opt-in).
+ *   4. **Overall budget** — one deadline ([interstitialTimeoutMs], default 60s) for the whole
+ *      waterfall. Priority-1 → priority-2 (…) load on demand; first fill within the window is
+ *      shown. A fill that lands *after* the deadline is salvaged, not discarded.
+ *   5. **Give up** — on budget expiry or an exhausted waterfall, show a cached default-pool ad
+ *      if one is ready (never waits for a default load); otherwise navigate.
  */
 object InterstitialAdManager {
 
@@ -49,6 +58,13 @@ object InterstitialAdManager {
     private val placementFlags: MutableMap<String, Boolean> = mutableMapOf()
 
     @Volatile var cooldownSeconds: Long = AdConstants.DEFAULT_INTERSTITIAL_COOLDOWN_SECONDS
+    /**
+     * Overall budget (ms) for a single placement request to produce a shown ad. The whole
+     * waterfall runs inside this window; when it elapses the request gives up (default pool
+     * or navigate) and any later fill is salvaged. Default 60s — a ceiling, not a typical
+     * wait: real bidding loads resolve in seconds and a no-fill returns fast. RC-tunable via
+     * the generated `setInterstitialTimeoutMs(...)`.
+     */
     @Volatile var interstitialTimeoutMs: Long = AdConstants.DEFAULT_INTERSTITIAL_TIMEOUT_MS
 
     @Volatile private var useTestAdIds: Boolean = false
@@ -61,7 +77,7 @@ object InterstitialAdManager {
         useTestAdIds = config.isUseTestAdIds
         cooldownSeconds = config.interstitialCooldownSeconds
         Log.i(TAG, "Populated ${placements.size} interstitial placement(s) " +
-            "| cooldown=${cooldownSeconds}s | testIds=$useTestAdIds")
+            "| cooldown=${cooldownSeconds}s | budget=${interstitialTimeoutMs}ms | testIds=$useTestAdIds")
     }
 
     /** Optional — provides a [Context] for cooldown persistence. */
@@ -116,7 +132,7 @@ object InterstitialAdManager {
         placementFlags[key] ?: defaultValue
 
     /**
-     * Resolve placement → premium/consent gate → cooldown → load → show.
+     * Resolve placement → premium/consent gate → cooldown → salvage/waterfall → show.
      * Calls back via [AdFinished] when the ad closes (or fails / is skipped).
      */
     @JvmStatic
@@ -124,75 +140,7 @@ object InterstitialAdManager {
         activity: Activity,
         placementKey: String,
         adFinished: AdFinished,
-    ) {
-        attachContext(activity)
-        // Premium gate — paid users proceed without an ad.
-        if (PurchaseManager.getInstance().isPurchased) {
-            FirebaseAnalyticsEvents.getInstance()
-                .logShowBlocked(activity, placementKey, AdType.INTERSTITIAL, "premium")
-            mainHandler.post { adFinished.onAdFinished() }
-            return
-        }
-        // Consent gate — no UMP consent means no ad request.
-        if (!ConsentManager.getInstance(activity).canRequestAds()) {
-            FirebaseAnalyticsEvents.getInstance()
-                .logShowBlocked(activity, placementKey, AdType.INTERSTITIAL, "no_consent")
-            mainHandler.post { adFinished.onAdFinished() }
-            return
-        }
-        val placement = placements[placementKey]
-        if (placement == null || !placement.isEnabled || placement.adUnitIds.isEmpty()) {
-            Log.w(TAG, "Placement '$placementKey' missing/disabled/empty")
-            FirebaseAnalyticsEvents.getInstance()
-                .logShowBlocked(activity, placementKey, AdType.INTERSTITIAL, "no_placement")
-            mainHandler.post { adFinished.onAdFailed() }
-            return
-        }
-        if (!placement.isBypassCooldownCheck && isCooldownActive()) {
-            Log.d(TAG, "Cooldown active — skipping '$placementKey'")
-            FirebaseAnalyticsEvents.getInstance()
-                .logShowBlocked(activity, placementKey, AdType.INTERSTITIAL, "cooldown")
-            mainHandler.post { adFinished.onAdFinished() }
-            return
-        }
-        val ids = if (useTestAdIds) {
-            listOf(AdConstants.TEST_INTERSTITIAL_AD_ID)
-        } else {
-            placement.adUnitIds.distinct()
-        }
-        val ctx = activity.applicationContext
-        // v1.0.16 — placements opted into the shared global preloader consume
-        // from one app-wide queue (single ad unit), then fall back to the
-        // default ad pool. Placements not opted in keep the on-demand waterfall.
-        if (placement.isPreloadEnabled) {
-            Log.d("AdsDebug", "[inter] $placementKey preloadEnabled — trying global preloader")
-            AdPreloadManager.pollGlobalInterstitial()?.let { preloaded ->
-                FirebaseAnalyticsEvents.getInstance().logCacheHit(ctx, placementKey, "global", AdType.INTERSTITIAL)
-                mainHandler.post { showOnMain(activity, preloaded, placementKey, "global", adFinished, null) }
-                return
-            }
-            // Global miss -> default pool fallback
-            DefaultAdPool.consumeDefaultInterstitialAd(activity)?.let { pooled ->
-                Log.d("AdsDebug", "[inter] $placementKey global MISS — using DefaultAdPool")
-                FirebaseAnalyticsEvents.getInstance().logFallbackUsed(ctx, placementKey, "", AdType.INTERSTITIAL, "default_pool")
-                mainHandler.post { showOnMain(activity, pooled, placementKey, "", adFinished, null) }
-                return
-            }
-            Log.w("AdsDebug", "[inter] $placementKey preloadEnabled but no ad anywhere (global MISS + pool empty)")
-            mainHandler.post { adFinished.onAdFailed() }
-            return
-        }
-        // preloadEnabled=false → existing per-placement preload poll + waterfall.
-        AdPreloadManager.pollInterstitial(ctx, placementKey)?.let { preloaded ->
-            FirebaseAnalyticsEvents.getInstance()
-                .logCacheHit(ctx, placementKey, ids.firstOrNull() ?: "", AdType.INTERSTITIAL)
-            mainHandler.post {
-                showOnMain(activity, preloaded, placementKey, ids.firstOrNull() ?: "", adFinished, null)
-            }
-            return
-        }
-        loadWaterfall(activity, ids, 0, placementKey, adFinished, null)
-    }
+    ) = startRequest(activity, placementKey, adFinished, null)
 
     /** Variant taking [AdCallback] for fine-grained event notifications. */
     @JvmStatic
@@ -200,79 +148,107 @@ object InterstitialAdManager {
         activity: Activity,
         placementKey: String,
         callback: AdCallback,
+    ) = startRequest(activity, placementKey, null, callback)
+
+    /**
+     * Unified request path for both callback surfaces. Exactly one of [adFinished] / [callback]
+     * is non-null; every terminal helper is null-safe so the two surfaces map cleanly:
+     * "proceed without an ad" → [proceed]; "no ad, treat as failure" → [failNoAd].
+     */
+    private fun startRequest(
+        activity: Activity,
+        placementKey: String,
+        adFinished: AdFinished?,
+        callback: AdCallback?,
     ) {
         attachContext(activity)
+        val ctx = activity.applicationContext
+
+        // Premium gate — paid users proceed without an ad.
         if (PurchaseManager.getInstance().isPurchased) {
             FirebaseAnalyticsEvents.getInstance()
                 .logShowBlocked(activity, placementKey, AdType.INTERSTITIAL, "premium")
-            mainHandler.post { callback.onNextScreen() }
+            proceed(adFinished, callback)
             return
         }
+        // Consent gate — no UMP consent means no ad request.
         if (!ConsentManager.getInstance(activity).canRequestAds()) {
             FirebaseAnalyticsEvents.getInstance()
                 .logShowBlocked(activity, placementKey, AdType.INTERSTITIAL, "no_consent")
-            mainHandler.post { callback.onNextScreen() }
+            proceed(adFinished, callback)
             return
         }
         val placement = placements[placementKey]
         if (placement == null || !placement.isEnabled || placement.adUnitIds.isEmpty()) {
+            Log.w(TAG, "Placement '$placementKey' missing/disabled/empty")
             FirebaseAnalyticsEvents.getInstance()
                 .logShowBlocked(activity, placementKey, AdType.INTERSTITIAL, "no_placement")
-            mainHandler.post {
-                callback.onAdFailedToLoad(ApAdError.unknown("Placement '$placementKey' not loadable"))
-                callback.onNextScreen()
-            }
+            failNoAd(adFinished, callback, "Placement '$placementKey' not loadable")
             return
         }
         if (!placement.isBypassCooldownCheck && isCooldownActive()) {
             Log.d(TAG, "Cooldown active — skipping '$placementKey'")
             FirebaseAnalyticsEvents.getInstance()
                 .logShowBlocked(activity, placementKey, AdType.INTERSTITIAL, "cooldown")
-            mainHandler.post { callback.onNextScreen() }
+            proceed(adFinished, callback)
             return
         }
+
+        // (Opt-in) shared global preloader path — unchanged. Dead unless a placement sets
+        // preloadEnabled=true AND the shared Google preloader was started. Left intact for
+        // apps that opt in; the on-demand path below is the default.
+        if (placement.isPreloadEnabled) {
+            AdPreloadManager.pollGlobalInterstitial()?.let { preloaded ->
+                FirebaseAnalyticsEvents.getInstance().logCacheHit(ctx, placementKey, "global", AdType.INTERSTITIAL)
+                mainHandler.post {
+                    callback?.onResultInterstitialAd(ApInterstitialAd(preloaded))
+                    showOnMain(activity, preloaded, placementKey, "global", adFinished, callback)
+                }
+                return
+            }
+            onGiveUp(activity, placementKey, adFinished, callback)
+            return
+        }
+
+        // 1) Salvage-first — reuse a loaded-but-unshown ad from any earlier placement.
+        SalvageCache.poll()?.let { salvaged ->
+            Log.d("AdsDebug", "[inter] $placementKey salvage HIT")
+            FirebaseAnalyticsEvents.getInstance().logCacheHit(ctx, placementKey, "salvage", AdType.INTERSTITIAL)
+            mainHandler.post {
+                callback?.onResultInterstitialAd(ApInterstitialAd(salvaged))
+                showOnMain(activity, salvaged, placementKey, "salvage", adFinished, callback)
+            }
+            return
+        }
+
+        // 2) JIT preload poll — only hits if this placement was explicitly warmed (opt-in).
+        AdPreloadManager.pollInterstitial(ctx, placementKey)?.let { preloaded ->
+            FirebaseAnalyticsEvents.getInstance()
+                .logCacheHit(ctx, placementKey, placement.adUnitIds.firstOrNull() ?: "", AdType.INTERSTITIAL)
+            mainHandler.post {
+                callback?.onResultInterstitialAd(ApInterstitialAd(preloaded))
+                showOnMain(activity, preloaded, placementKey, placement.adUnitIds.firstOrNull() ?: "", adFinished, callback)
+            }
+            return
+        }
+
+        // 3) On-demand waterfall inside one overall budget window.
         val ids = if (useTestAdIds) {
             listOf(AdConstants.TEST_INTERSTITIAL_AD_ID)
         } else {
             placement.adUnitIds.distinct()
         }
-        val ctx = activity.applicationContext
-        if (placement.isPreloadEnabled) {
-            Log.d("AdsDebug", "[inter] $placementKey preloadEnabled — trying global preloader (callback variant)")
-            AdPreloadManager.pollGlobalInterstitial()?.let { preloaded ->
-                FirebaseAnalyticsEvents.getInstance().logCacheHit(ctx, placementKey, "global", AdType.INTERSTITIAL)
-                mainHandler.post {
-                    callback.onResultInterstitialAd(ApInterstitialAd(preloaded))
-                    showOnMain(activity, preloaded, placementKey, "global", null, callback)
-                }
-                return
+        val budgetMs = interstitialTimeoutMs
+        val deadlineAt = System.currentTimeMillis() + budgetMs
+        val done = AtomicBoolean(false)
+        val giveUp = Runnable {
+            if (done.compareAndSet(false, true)) {
+                Log.d("AdsDebug", "[inter] $placementKey budget elapsed (${budgetMs}ms) — giving up")
+                onGiveUp(activity, placementKey, adFinished, callback)
             }
-            DefaultAdPool.consumeDefaultInterstitialAd(activity)?.let { pooled ->
-                Log.d("AdsDebug", "[inter] $placementKey global MISS — using DefaultAdPool (callback variant)")
-                FirebaseAnalyticsEvents.getInstance().logFallbackUsed(ctx, placementKey, "", AdType.INTERSTITIAL, "default_pool")
-                mainHandler.post {
-                    callback.onResultInterstitialAd(ApInterstitialAd(pooled))
-                    showOnMain(activity, pooled, placementKey, "", null, callback)
-                }
-                return
-            }
-            Log.w("AdsDebug", "[inter] $placementKey preloadEnabled but no ad anywhere (callback variant)")
-            mainHandler.post {
-                callback.onAdFailedToLoad(ApAdError.unknown("no ad available"))
-                callback.onNextScreen()
-            }
-            return
         }
-        AdPreloadManager.pollInterstitial(ctx, placementKey)?.let { preloaded ->
-            FirebaseAnalyticsEvents.getInstance()
-                .logCacheHit(ctx, placementKey, ids.firstOrNull() ?: "", AdType.INTERSTITIAL)
-            mainHandler.post {
-                callback.onResultInterstitialAd(ApInterstitialAd(preloaded))
-                showOnMain(activity, preloaded, placementKey, ids.firstOrNull() ?: "", null, callback)
-            }
-            return
-        }
-        loadWaterfall(activity, ids, 0, placementKey, null, callback)
+        mainHandler.postDelayed(giveUp, budgetMs)
+        loadWaterfall(activity, ids, 0, placementKey, deadlineAt, done, giveUp, adFinished, callback)
     }
 
     private fun loadWaterfall(
@@ -280,55 +256,45 @@ object InterstitialAdManager {
         ids: List<String>,
         index: Int,
         placementKey: String,
+        deadlineAt: Long,
+        done: AtomicBoolean,
+        giveUp: Runnable,
         adFinished: AdFinished?,
         callback: AdCallback?,
     ) {
+        if (done.get()) return
+        val ctx = activity.applicationContext
         if (index >= ids.size) {
-            Log.w(TAG, "Interstitial waterfall exhausted for '$placementKey'")
-            // House-ad fallback pool before giving up.
-            val pooled = DefaultAdPool.consumeDefaultInterstitialAd(activity)
-            if (pooled != null) {
-                FirebaseAnalyticsEvents.getInstance()
-                    .logFallbackUsed(activity.applicationContext, placementKey, "", AdType.INTERSTITIAL, "default_pool")
-                mainHandler.post { showOnMain(activity, pooled, placementKey, "", adFinished, callback) }
-                return
-            }
-            mainHandler.post {
-                adFinished?.onAdFailed()
-                callback?.onAdFailedToLoad(ApAdError.unknown("Waterfall exhausted"))
-                callback?.onNextScreen()
+            // Waterfall exhausted before the budget elapsed — give up now.
+            if (done.compareAndSet(false, true)) {
+                mainHandler.removeCallbacks(giveUp)
+                Log.w(TAG, "Interstitial waterfall exhausted for '$placementKey'")
+                onGiveUp(activity, placementKey, adFinished, callback)
             }
             return
         }
+        if (System.currentTimeMillis() >= deadlineAt) {
+            // Out of time — the scheduled giveUp will fire; don't start another load.
+            return
+        }
         val adUnitId = ids[index]
-        val ctx = activity.applicationContext
         AdAnalytics.sink().onAdRequest(ctx, AdType.INTERSTITIAL, adUnitId)
         FirebaseAnalyticsEvents.getInstance().logRequest(ctx, placementKey, adUnitId, AdType.INTERSTITIAL)
         Log.d(TAG, "Loading interstitial $adUnitId (${index + 1}/${ids.size}) for '$placementKey'")
 
         val loadStart = System.currentTimeMillis()
-        val responded = AtomicBoolean(false)
-        val timeoutRunnable = Runnable {
-            if (responded.compareAndSet(false, true)) {
-                Log.w(TAG, "Interstitial load TIMEOUT for $adUnitId")
-                FirebaseAnalyticsEvents.getInstance().logLoadFailed(
-                    ctx, placementKey, adUnitId, AdType.INTERSTITIAL, -1, "load_timeout",
-                    System.currentTimeMillis() - loadStart,
-                )
-                adFinished?.onAdFailed()
-                callback?.onAdFailedToLoad(ApAdError.unknown("Load timeout"))
-                callback?.onNextScreen()
-            }
-        }
-        mainHandler.postDelayed(timeoutRunnable, interstitialTimeoutMs)
-
         MobileAdsInitializer.runWhenReady {
         InterstitialAd.load(
             AdRequest.Builder(adUnitId).build(),
             object : AdLoadCallback<InterstitialAd> {
                 override fun onAdLoaded(ad: InterstitialAd) {
-                    if (!responded.compareAndSet(false, true)) return
-                    mainHandler.removeCallbacks(timeoutRunnable)
+                    // Budget already elapsed (or another attempt won) — salvage, don't show.
+                    if (done.get() || !done.compareAndSet(false, true)) {
+                        Log.d("AdsDebug", "[inter] $placementKey late fill on $adUnitId — salvaged")
+                        SalvageCache.offer(ad)
+                        return
+                    }
+                    mainHandler.removeCallbacks(giveUp)
                     AdAnalytics.sink().onAdLoaded(ctx, AdType.INTERSTITIAL, adUnitId)
                     FirebaseAnalyticsEvents.getInstance().logLoadSuccess(
                         ctx, placementKey, adUnitId, AdType.INTERSTITIAL,
@@ -342,20 +308,45 @@ object InterstitialAdManager {
                 }
 
                 override fun onAdFailedToLoad(adError: LoadAdError) {
-                    if (responded.get()) return
+                    if (done.get()) return
                     Log.w(TAG, "Interstitial load failed for $adUnitId: ${adError.message}")
                     FirebaseAnalyticsEvents.getInstance().logLoadFailed(
                         ctx, placementKey, adUnitId, AdType.INTERSTITIAL,
                         -1, "${adError.code.name}: ${adError.message ?: "load failed"}",
                         System.currentTimeMillis() - loadStart,
                     )
-                    loadWaterfall(activity, ids, index + 1, placementKey, adFinished, callback).also {
-                        mainHandler.removeCallbacks(timeoutRunnable)
-                    }
+                    // Try the next priority within the same budget window.
+                    loadWaterfall(activity, ids, index + 1, placementKey, deadlineAt, done, giveUp, adFinished, callback)
                 }
             },
         )
         }
+    }
+
+    /**
+     * Give-up path: show a cached default-pool ad if one is ready (never blocks on a default
+     * load), else proceed to the next screen. Refills the pool in the background either way.
+     */
+    private fun onGiveUp(
+        activity: Activity,
+        placementKey: String,
+        adFinished: AdFinished?,
+        callback: AdCallback?,
+    ) {
+        val ctx = activity.applicationContext
+        val pooled = DefaultAdPool.consumeDefaultInterstitialAd(activity)
+        if (pooled != null) {
+            Log.d("AdsDebug", "[inter] $placementKey give-up — using DefaultAdPool")
+            FirebaseAnalyticsEvents.getInstance()
+                .logFallbackUsed(ctx, placementKey, "", AdType.INTERSTITIAL, "default_pool")
+            mainHandler.post {
+                callback?.onResultInterstitialAd(ApInterstitialAd(pooled))
+                showOnMain(activity, pooled, placementKey, "", adFinished, callback)
+            }
+            return
+        }
+        Log.d("AdsDebug", "[inter] $placementKey give-up — no ad available, navigating")
+        mainHandler.post { failNoAd(adFinished, callback, "No fill within budget") }
     }
 
     private fun showOnMain(
@@ -367,6 +358,20 @@ object InterstitialAdManager {
         callback: AdCallback?,
     ) {
         val ctx = activity.applicationContext
+        if (activity.isFinishing || activity.isDestroyed) {
+            // Host gone before we could show — the ad is still fresh, so keep it for reuse
+            // instead of wasting the fill.
+            Log.w(TAG, "Activity not in valid state — salvaging interstitial for reuse")
+            SalvageCache.offer(ad)
+            FirebaseAnalyticsEvents.getInstance()
+                .logShowBlocked(ctx, placementKey, AdType.INTERSTITIAL, "activity_destroyed")
+            mainHandler.post {
+                adFinished?.onAdFailed()
+                callback?.onAdClosed()
+                callback?.onNextScreen()
+            }
+            return
+        }
         ad.adEventCallback = object : InterstitialAdEventCallback {
             override fun onAdShowedFullScreenContent() {
                 FirebaseAnalyticsEvents.getInstance().logShow(ctx, placementKey, adUnitId, AdType.INTERSTITIAL)
@@ -386,6 +391,7 @@ object InterstitialAdManager {
             }
 
             override fun onAdFailedToShowFullScreenContent(error: FullScreenContentError) {
+                // show() was called — the ad is spent and cannot be reshown, so do NOT salvage.
                 AdAnalytics.sink().onAdShowFailed(
                     ctx, AdType.INTERSTITIAL, adUnitId, error.message ?: "show failed"
                 )
@@ -418,17 +424,37 @@ object InterstitialAdManager {
                 FirebaseAnalyticsEvents.getInstance().logClick(ctx, placementKey, adUnitId, AdType.INTERSTITIAL)
                 mainHandler.post { callback?.onAdClicked() }
             }
-        }
-        if (activity.isFinishing || activity.isDestroyed) {
-            Log.w(TAG, "Activity not in valid state — skipping interstitial show")
-            FirebaseAnalyticsEvents.getInstance()
-                .logShowBlocked(ctx, placementKey, AdType.INTERSTITIAL, "activity_destroyed")
-            adFinished?.onAdFailed()
-            callback?.onAdClosed()
-            callback?.onNextScreen()
-            return
+
+            override fun onAdPaid(adValue: AdValue) {
+                // Impression-level ad revenue → sink (Firebase ad_impression value + attribution).
+                AdAnalytics.sink().onAdPaid(
+                    ctx,
+                    AdImpressionEvent.Builder()
+                        .setAdType(AdType.INTERSTITIAL)
+                        .setAdUnitId(adUnitId)
+                        .setValueMicros(adValue.valueMicros)
+                        .setCurrencyCode(adValue.currencyCode)
+                        .setPrecision(adValue.precisionType.name)
+                        .build(),
+                )
+            }
         }
         ad.show(activity)
+    }
+
+    /** Terminal: no ad shown, but proceed to the next screen (not a failure). */
+    private fun proceed(adFinished: AdFinished?, callback: AdCallback?) {
+        mainHandler.post {
+            adFinished?.onAdFinished()
+            callback?.onNextScreen()
+        }
+    }
+
+    /** Terminal: no ad available — surface as a load failure, then proceed. */
+    private fun failNoAd(adFinished: AdFinished?, callback: AdCallback?, reason: String) {
+        adFinished?.onAdFailed()
+        callback?.onAdFailedToLoad(ApAdError.unknown(reason))
+        callback?.onNextScreen()
     }
 
     private fun isCooldownActive(): Boolean {
@@ -445,5 +471,38 @@ object InterstitialAdManager {
             .edit()
             .putLong(AdConstants.PREF_INTERSTITIAL_COOLDOWN_END, endAt)
             .apply()
+    }
+
+    /**
+     * Cross-placement pool of interstitials that were loaded but never shown — a late fill
+     * that arrived after the budget elapsed, or an ad whose host activity was gone at show
+     * time. The next placement request consumes from here first (salvage-first), so a paid
+     * fill is never wasted. Capped small with a TTL so stale ads are dropped.
+     */
+    private object SalvageCache {
+        private const val MAX = 2
+        private val deque = ConcurrentLinkedDeque<Pair<InterstitialAd, Long>>()
+
+        fun offer(ad: InterstitialAd) {
+            dropExpired()
+            while (deque.size >= MAX) deque.pollFirst()   // drop oldest to make room
+            deque.offerLast(ad to System.currentTimeMillis())
+            Log.d("AdsDebug", "[salvage] offer -> size=${deque.size}")
+        }
+
+        fun poll(): InterstitialAd? {
+            dropExpired()
+            val entry = deque.pollFirst()
+            Log.d("AdsDebug", "[salvage] poll -> ${if (entry != null) "HIT" else "MISS"} | remaining=${deque.size}")
+            return entry?.first
+        }
+
+        private fun dropExpired() {
+            val now = System.currentTimeMillis()
+            val it = deque.iterator()
+            while (it.hasNext()) {
+                if (now - it.next().second > AdConstants.AD_EXPIRY_MS) it.remove()
+            }
+        }
     }
 }

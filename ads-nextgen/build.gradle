@@ -77,7 +77,71 @@ afterEvaluate {
                 //   initialized by the Next-Gen SDK (legacy-only builds -> never mediated).
                 // 1.0.25 — set Pangle Personalized-Ads consent (setPAConsent) from the UMP/IAB
                 //   TCF state before MobileAds.initialize.
-                version = '1.0.25'
+                // 1.0.27 — viewability-gate native auto-refresh: skip the periodic re-request
+                //   when the ad container is <50% on screen, and defer the initial request for
+                //   a laid-out-but-off-screen container (e.g. a preloaded ViewPager page) until
+                //   it scrolls into view. Cuts wasted fills / lifts native show-rate.
+                // 1.0.28 — pull ads-core 1.0.17 (POOL_MAX_CACHE_SIZE 2 -> 1: default-ad pool
+                //   keeps one warm house ad per format instead of two, halving default_* requests).
+                // 1.0.29 — interstitial on-demand rewrite: one overall budget per placement
+                //   (was per-attempt), cross-placement salvage cache for late/unshown fills,
+                //   give-up shows a cached default-pool ad only if ready (never blocks). Google
+                //   continuous preloading no longer used (disable RC enable_inter_ad_preloading).
+                // 1.0.30 — rewarded on-demand rewrite to match: 60s overall budget, cross-
+                //   placement salvage cache, give-up surfaces a load failure (app toasts
+                //   "Ad not available"). No preload, no default-pool for rewarded. Needs
+                //   ads-core 1.0.18 (DEFAULT_REWARD_TIMEOUT_MS).
+                // 1.0.31 — native shimmer: SDK now owns show+startShimmer before load and
+                //   hide+stopShimmer once the ad is available (or load fails), across
+                //   loadAndShow + both showWithAutoRefresh overloads. Consistent shimmer for
+                //   every placement regardless of layout auto_start / app-side toggles.
+                // 1.0.32 — align with Google NextGen example: (a) native ads now destroy()ed on
+                //   replace/refresh/eviction/teardown (was leaking); (b) onAdPaid wired to the
+                //   analytics sink for impression-level ad revenue across interstitial/reward/
+                //   native/app-open/banner; (c) native video creatives start muted + auto-refresh
+                //   defers while a video is playing.
+                // 1.0.33 — carousel native: keep the shimmer visible through the carousel's
+                //   parallel load and hide it only once the pager is populated (or on empty/
+                //   gate/failure). Previously the shimmer was hidden before the load, leaving a
+                //   blank container until the carousel appeared.
+                // 1.0.34 — carousel resilience: (a) default-first — show a default-pool native in
+                //   first position immediately, then load the real ads in the background and
+                //   replace when ready; (b) retry the whole carousel load (2× / 4s,8s backoff) if
+                //   ALL units fail, keeping the default ad meanwhile; (c) carousel adapter now
+                //   destroy()s its natives on replace/teardown (was leaking).
+                // 1.0.35 — bump GMA Next-Gen SDK 1.1.1 -> 1.2.1 (non-breaking for our APIs;
+                //   picks up the WebView background-thread fix for HTML5/AdSense/GPT/IMA ad tags).
+                // 1.0.36 — update mediation adapters to the set supported by SDK 1.2.1:
+                //   applovin 13.6.3.0, inmobi 11.3.0.1, ironsource 9.4.3.0, vungle 7.7.4.2,
+                //   facebook 6.21.0.3, pangle 8.0.0.5.0 -> 8.1.0.3.1, unity(-ads) 4.18.0 -> 4.18.1.
+                // 1.0.37 — carousel default->real transition: hold the default a minimum ~1.2s
+                //   (valid impression) before upgrading, and swap in place on the same ViewPager2
+                //   with a fade (was tearing down + rebuilding the pager).
+                // 1.0.38 — rewarded Server-Side Verification (SSV): new loadAndShowByPlacement
+                //   overloads accept (ssvUserId, ssvCustomData); the manager sets
+                //   RewardedAd.setServerSideVerificationOptions(...) before show() so AdMob posts
+                //   them to the backend SSV endpoint (server credits the reward). Applied to both
+                //   fresh and salvaged fills. Non-SSV overloads unchanged (pass null).
+                // 1.0.39 — native media aspect ratio. Default ANY (unconstrained) everywhere;
+                //   the setter is only called when something narrower is asked for.
+                //   Two ways to ask, in precedence order:
+                //     1. PER CALL — load / loadAndShow / showWithAutoRefresh take a new trailing
+                //        `aspectRatio` ("any"|"landscape"|"portrait"|"square", null = unset).
+                //        This is the one to use when the caller chooses its ad layout at
+                //        runtime, since a placement is fixed at startup and can't know which
+                //        layout will be rendered. @JvmOverloads keeps every existing Java call
+                //        source-compatible.
+                //     2. PER PLACEMENT — PlacementConfig.is_set_aspect_ratio (default false) +
+                //        media_aspect_ratio, from the placement JSON or the full-JSON Remote
+                //        Config path. Used when no per-call value is supplied.
+                //   NativeAdManager now builds every native request through one
+                //   buildNativeRequest() helper (preload, carousel and waterfall each built
+                //   their own before). Default-off is deliberate: constraining the ratio
+                //   excludes non-matching creatives and costs fill.
+                // 1.0.40 — adds @JvmOverloads to the NativeShowCallback showWithAutoRefresh overload.
+                //   Without it Java saw only the 9-arg form and an existing 8-arg call ending in a
+                //   NativeShowCallback bound to the other overload's (…, LifecycleOwner, String) form.
+                version = '1.0.40'
 
                 pom {
                     name = 'Adore Ads Next-Gen'
@@ -108,7 +172,7 @@ dependencies {
     api 'androidx.recyclerview:recyclerview:1.4.0'
 
     // GMA Next-Gen SDK
-    api 'com.google.android.libraries.ads.mobile.sdk:ads-mobile-sdk:1.1.1'
+    api 'com.google.android.libraries.ads.mobile.sdk:ads-mobile-sdk:1.3.1'
 
     // Coroutines — next-gen SDK init must run on a background thread.
     api 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.1'
@@ -137,14 +201,14 @@ dependencies {
     // inherit it and need no extra build config. ads-mobile-sdk's bundled copies
     // remain the single source of truth.
     // ---------------------------------------------------------------
-    api('com.google.ads.mediation:applovin:13.6.2.0')        { exclude group: 'com.google.android.gms', module: 'play-services-ads-api' }
-    api('com.google.ads.mediation:inmobi:11.3.0.0')          { exclude group: 'com.google.android.gms', module: 'play-services-ads-api' }
-    api('com.google.ads.mediation:ironsource:9.4.2.0')       { exclude group: 'com.google.android.gms', module: 'play-services-ads-api' }
-    api('com.google.ads.mediation:vungle:7.7.4.0')           { exclude group: 'com.google.android.gms', module: 'play-services-ads-api' } // Liftoff Monetize
+    api('com.google.ads.mediation:applovin:13.6.3.0')        { exclude group: 'com.google.android.gms', module: 'play-services-ads-api' }
+    api('com.google.ads.mediation:inmobi:11.3.0.1')          { exclude group: 'com.google.android.gms', module: 'play-services-ads-api' }
+    api('com.google.ads.mediation:ironsource:9.4.3.0')       { exclude group: 'com.google.android.gms', module: 'play-services-ads-api' }
+    api('com.google.ads.mediation:vungle:7.7.4.2')           { exclude group: 'com.google.android.gms', module: 'play-services-ads-api' } // Liftoff Monetize
     api('com.google.ads.mediation:facebook:6.21.0.3')        { exclude group: 'com.google.android.gms', module: 'play-services-ads-api' } // Meta Audience Network
     api('com.google.ads.mediation:mintegral:17.1.61.0')      { exclude group: 'com.google.android.gms', module: 'play-services-ads-api' }
-    api('com.google.ads.mediation:pangle:8.0.0.5.0')         { exclude group: 'com.google.android.gms', module: 'play-services-ads-api' }
-    api('com.unity3d.ads:unity-ads:4.18.0')                  { exclude group: 'com.google.android.gms', module: 'play-services-ads-api' }
-    api('com.google.ads.mediation:unity:4.18.0.0')           { exclude group: 'com.google.android.gms', module: 'play-services-ads-api' }
+    api('com.google.ads.mediation:pangle:8.1.0.3.1')         { exclude group: 'com.google.android.gms', module: 'play-services-ads-api' }
+    api('com.unity3d.ads:unity-ads:4.18.1')                  { exclude group: 'com.google.android.gms', module: 'play-services-ads-api' }
+    api('com.google.ads.mediation:unity:4.18.1.0')           { exclude group: 'com.google.android.gms', module: 'play-services-ads-api' }
     api('com.facebook.android:audience-network-sdk:6.21.0')  { exclude group: 'com.google.android.gms', module: 'play-services-ads-api' } // pulled by :facebook adapter
 }

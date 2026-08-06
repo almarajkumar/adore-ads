@@ -31,6 +31,7 @@ import com.google.android.libraries.ads.mobile.sdk.banner.BannerAdEventCallback
 import com.google.android.libraries.ads.mobile.sdk.banner.BannerAdRefreshCallback
 import com.google.android.libraries.ads.mobile.sdk.banner.BannerAdRequest
 import com.google.android.libraries.ads.mobile.sdk.common.AdLoadCallback
+import com.google.android.libraries.ads.mobile.sdk.common.AdValue
 import com.google.android.libraries.ads.mobile.sdk.common.FullScreenContentError
 import com.google.android.libraries.ads.mobile.sdk.common.LoadAdError
 
@@ -327,6 +328,20 @@ object BannerAdManager {
                             AdAnalytics.sink().onAdClicked(ctx, AdType.BANNER, adUnitId)
                             FirebaseAnalyticsEvents.getInstance()
                                 .logClick(ctx, placementKey, adUnitId, AdType.BANNER)
+                        }
+
+                        override fun onAdPaid(adValue: AdValue) {
+                            // Impression-level ad revenue → sink (Firebase ad_impression value + attribution).
+                            AdAnalytics.sink().onAdPaid(
+                                ctx,
+                                com.adoreapps.ai.ads.event.AdImpressionEvent.Builder()
+                                    .setAdType(AdType.BANNER)
+                                    .setAdUnitId(adUnitId)
+                                    .setValueMicros(adValue.valueMicros)
+                                    .setCurrencyCode(adValue.currencyCode)
+                                    .setPrecision(adValue.precisionType.name)
+                                    .build(),
+                            )
                         }
 
                         override fun onAdShowedFullScreenContent() {}

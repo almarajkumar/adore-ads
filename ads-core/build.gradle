@@ -41,7 +41,15 @@ afterEvaluate {
                 from components.findByName("release")
                 groupId = 'com.adoreapps.ai'
                 artifactId = 'ads-core'
-                version = '1.0.16'
+                // 1.0.17 — POOL_MAX_CACHE_SIZE 2 -> 1: default-ad pool holds one warm
+                //   house ad per format instead of continuously re-warming two, halving
+                //   request volume on the default_* units.
+                // 1.0.18 — add DEFAULT_REWARD_TIMEOUT_MS (60s) for the rewarded on-demand
+                //   budget; doc DEFAULT_INTERSTITIAL_TIMEOUT_MS as the overall placement budget.
+                // 1.0.19 — PlacementConfig: is_set_aspect_ratio + media_aspect_ratio (any|landscape|portrait|
+                //   square) for native requests. Token strings, not the SDK enum, so ads-core stays
+                //   free of any ads-SDK dependency.
+                version = '1.0.19'
 
                 pom {
                     name = 'Adore Ads Core'

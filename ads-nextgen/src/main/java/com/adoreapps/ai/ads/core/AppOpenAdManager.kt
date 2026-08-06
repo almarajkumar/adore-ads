@@ -22,6 +22,7 @@ import com.google.android.libraries.ads.mobile.sdk.appopen.AppOpenAd
 import com.google.android.libraries.ads.mobile.sdk.appopen.AppOpenAdEventCallback
 import com.google.android.libraries.ads.mobile.sdk.common.AdLoadCallback
 import com.google.android.libraries.ads.mobile.sdk.common.AdRequest
+import com.google.android.libraries.ads.mobile.sdk.common.AdValue
 import com.google.android.libraries.ads.mobile.sdk.common.FullScreenContentError
 import com.google.android.libraries.ads.mobile.sdk.common.LoadAdError
 
@@ -281,6 +282,20 @@ object AppOpenAdManager : Application.ActivityLifecycleCallbacks, DefaultLifecyc
                 AdAnalytics.sink().onAdClicked(ctx, AdType.APP_OPEN, "")
                 FirebaseAnalyticsEvents.getInstance()
                     .logClick(ctx, PLACEMENT_KEY, shownAdUnitId, AdType.APP_OPEN)
+            }
+
+            override fun onAdPaid(adValue: AdValue) {
+                // Impression-level ad revenue → sink (Firebase ad_impression value + attribution).
+                AdAnalytics.sink().onAdPaid(
+                    ctx,
+                    AdImpressionEvent.Builder()
+                        .setAdType(AdType.APP_OPEN)
+                        .setAdUnitId(shownAdUnitId)
+                        .setValueMicros(adValue.valueMicros)
+                        .setCurrencyCode(adValue.currencyCode)
+                        .setPrecision(adValue.precisionType.name)
+                        .build(),
+                )
             }
         }
         try {

@@ -54,6 +54,19 @@ public class PlacementConfig {
 
     private boolean bypassCooldownCheck = false;
 
+    // Native media aspect ratio. Opt-in per placement, because constraining the ratio narrows
+    // the pool of eligible creatives and costs fill — leave it off unless the slot's shape
+    // genuinely needs it. Held as a token string rather than the SDK enum so ads-core stays
+    // free of any ads-SDK dependency; NativeAdManager maps it when building the request.
+    // One of: any | landscape | portrait | square (see MEDIA_ASPECT_* below).
+    private boolean setAspectRatio = false;
+    private String mediaAspectRatio = MEDIA_ASPECT_ANY;
+
+    public static final String MEDIA_ASPECT_ANY = "any";
+    public static final String MEDIA_ASPECT_LANDSCAPE = "landscape";
+    public static final String MEDIA_ASPECT_PORTRAIT = "portrait";
+    public static final String MEDIA_ASPECT_SQUARE = "square";
+
     public PlacementConfig(List<String> adUnitIds, boolean enabled,
                            String viewEventName, String clickEventName) {
         this.adUnitIds = adUnitIds != null ? new ArrayList<>(adUnitIds) : new ArrayList<>();
@@ -89,6 +102,8 @@ public class PlacementConfig {
         this.remoteAdUnitsKey = b.remoteAdUnitsKey != null ? b.remoteAdUnitsKey : "";
         this.remoteConfigKey = b.remoteConfigKey != null ? b.remoteConfigKey : "";
         this.bypassCooldownCheck = b.bypassCooldownCheck;
+        this.setAspectRatio = b.setAspectRatio;
+        this.mediaAspectRatio = b.mediaAspectRatio != null ? b.mediaAspectRatio : MEDIA_ASPECT_ANY;
     }
 
     public List<String> getAdUnitIds() { return adUnitIds; }
@@ -112,6 +127,8 @@ public class PlacementConfig {
     public boolean hasRemoteAdUnitsKey() { return remoteAdUnitsKey != null && !remoteAdUnitsKey.isEmpty(); }
     public boolean hasRemoteConfigKey() { return remoteConfigKey != null && !remoteConfigKey.isEmpty(); }
     public boolean isBypassCooldownCheck() { return bypassCooldownCheck; }
+    public boolean isSetAspectRatio() { return setAspectRatio; }
+    public String getMediaAspectRatio() { return mediaAspectRatio; }
 
     public boolean hasBackupNative() {
         return backupNativePlacementKey != null && !backupNativePlacementKey.isEmpty();
@@ -134,6 +151,10 @@ public class PlacementConfig {
     public void setRemoteAdUnitsKey(String key) { this.remoteAdUnitsKey = key != null ? key : ""; }
     public void setRemoteConfigKey(String key) { this.remoteConfigKey = key != null ? key : ""; }
     public void setBypassCooldownCheck(boolean bypass) { this.bypassCooldownCheck = bypass; }
+    public void setSetAspectRatio(boolean set) { this.setAspectRatio = set; }
+    public void setMediaAspectRatio(String ratio) {
+        this.mediaAspectRatio = ratio != null && !ratio.trim().isEmpty() ? ratio.trim() : MEDIA_ASPECT_ANY;
+    }
 
     public void setAdUnitIds(List<String> ids) {
         this.adUnitIds.clear();
@@ -161,6 +182,8 @@ public class PlacementConfig {
         private String remoteAdUnitsKey = "";
         private String remoteConfigKey = "";
         private boolean bypassCooldownCheck = false;
+        private boolean setAspectRatio = false;
+        private String mediaAspectRatio = MEDIA_ASPECT_ANY;
 
         public Builder setAdUnitIds(List<String> ids) {
             this.adUnitIds = ids != null ? new ArrayList<>(ids) : new ArrayList<>();
@@ -196,6 +219,14 @@ public class PlacementConfig {
         }
         public Builder setBypassCooldownCheck(boolean bypass) {
             this.bypassCooldownCheck = bypass;
+            return this;
+        }
+        public Builder setSetAspectRatio(boolean set) {
+            this.setAspectRatio = set;
+            return this;
+        }
+        public Builder setMediaAspectRatio(String ratio) {
+            this.mediaAspectRatio = ratio != null && !ratio.trim().isEmpty() ? ratio.trim() : MEDIA_ASPECT_ANY;
             return this;
         }
 
