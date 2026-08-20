@@ -50,6 +50,13 @@ class NativeAdCarouselAdapter(
 
     fun getAdsCount(): Int = ads.size
 
+    /**
+     * Snapshot of the ads currently held. A copy, so a caller can build `currentAds() + newAd`
+     * and hand it back to [setAds] without the reused ads appearing to be missing from the new
+     * list — [setAds] destroys anything absent from it.
+     */
+    fun currentAds(): List<NativeAd> = ArrayList(ads)
+
     fun destroy() {
         for (ad in ads) runCatching { ad.destroy() }
         ads.clear()

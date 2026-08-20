@@ -342,6 +342,10 @@ object BannerAdManager {
                                     .setPrecision(adValue.precisionType.name)
                                     .build(),
                             )
+                            FirebaseAnalyticsEvents.getInstance().logPaid(
+                                ctx, placementKey, adUnitId, AdType.BANNER,
+                                adValue.valueMicros, adValue.currencyCode, adValue.precisionType.name, null,
+                            )
                         }
 
                         override fun onAdShowedFullScreenContent() {}

@@ -37,6 +37,14 @@ public class AdCallback {
 
     public void onNativeAds(ApAdNative nativeAd, String unitID) {}
 
+    /**
+     * The ad just delivered came from the house-ad fallback pool, not from the placement's own
+     * waterfall — i.e. every configured unit failed. Fires immediately before the matching
+     * {@code onNativeAds}, so a caller that only cares about "is something on screen" can ignore
+     * it. Default no-op; existing subclasses are unaffected.
+     */
+    public void onFallbackAdServed(String source) {}
+
     public void onAdFailedToShowFullScreenContent(@NonNull ApAdError error) {}
 
     public void onUserEarnedReward(ApRewardItem rewardItem) {}

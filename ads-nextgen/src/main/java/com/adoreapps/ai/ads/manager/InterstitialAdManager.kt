@@ -437,6 +437,10 @@ object InterstitialAdManager {
                         .setPrecision(adValue.precisionType.name)
                         .build(),
                 )
+                FirebaseAnalyticsEvents.getInstance().logPaid(
+                    ctx, placementKey, adUnitId, AdType.INTERSTITIAL,
+                    adValue.valueMicros, adValue.currencyCode, adValue.precisionType.name, null,
+                )
             }
         }
         ad.show(activity)

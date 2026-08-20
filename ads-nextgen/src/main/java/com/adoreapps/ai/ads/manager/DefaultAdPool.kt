@@ -165,9 +165,15 @@ object DefaultAdPool {
     @JvmStatic
     @Synchronized
     fun getDefaultNativeAd(activity: Activity): com.adoreapps.ai.ads.model.AdsResponse<NativeAd>? {
-        if (!canServe(activity)) return null
+        // Both refusals are logged: this is the last stop before a native slot goes blank, and a
+        // silent null here is indistinguishable from a pool that was never asked.
+        if (!canServe(activity)) {
+            Log.d("AdsDebug", "[pool-native] serve refused — canServe=false (finishing/premium/no consent)")
+            return null
+        }
         cleanExpired(cachedNative)
         if (cachedNative.isEmpty()) {
+            Log.d("AdsDebug", "[pool-native] serve MISS — cache empty (expired or never filled); topping up")
             preloadNative(activity)
             return null
         }

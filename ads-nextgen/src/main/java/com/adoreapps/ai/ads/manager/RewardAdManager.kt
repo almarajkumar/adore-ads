@@ -403,6 +403,10 @@ object RewardAdManager {
                         .setPrecision(adValue.precisionType.name)
                         .build(),
                 )
+                FirebaseAnalyticsEvents.getInstance().logPaid(
+                    ctx, placementKey, adUnitId, AdType.REWARDED,
+                    adValue.valueMicros, adValue.currencyCode, adValue.precisionType.name, null,
+                )
             }
         }
 

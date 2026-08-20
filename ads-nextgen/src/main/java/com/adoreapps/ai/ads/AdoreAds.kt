@@ -147,6 +147,14 @@ class AdoreAds private constructor() {
             rcm.getLong("ad_native_refresh_interval", cfg.nativeRefreshIntervalSeconds)
         AdSettingsStore.getInstance(app).setLong("native_refresh_interval", refreshInterval)
 
+        // Minimum time a rendered native is guaranteed on screen before auto-refresh may replace
+        // it. Only written when the key is present, so the NativeAdManager default stands
+        // otherwise — a missing key must not be read as "0 seconds".
+        val minDisplay = rcm.getLong("ad_native_min_display_seconds", -1L)
+        if (minDisplay >= 0L) {
+            AdSettingsStore.getInstance(app).setLong("native_min_display_seconds", minDisplay)
+        }
+
         NativeAdManager.setAutoRefreshEnabled(
             rcm.getBoolean("ad_native_auto_refresh_enabled", cfg.isNativeAutoRefreshEnabled),
         )
@@ -240,7 +248,8 @@ class AdoreAds private constructor() {
      *     object and every field is mirrored onto the placement —
      *     {@code carousel}, {@code carousel_*}, {@code bypass_cooldown_check},
      *     {@code smart_refresh}, {@code collapsible_anchor},
-     *     {@code is_set_aspect_ratio}, {@code media_aspect_ratio}, plus
+     *     {@code is_set_aspect_ratio}, {@code media_aspect_ratio},
+     *     {@code preload_waterfall}, plus
      *     {@code enabled} and {@code ad_ids}. This is the only path that lets
      *     remote config toggle behaviour fields that the narrow keys cannot express.
      *
@@ -309,6 +318,22 @@ class AdoreAds private constructor() {
                 obj.optBoolean("carousel_auto_refresh_enabled", target.isCarouselAutoRefreshEnabled),
             )
         }
+        if (obj.has("carousel_refresh_interval_seconds")) {
+            target.setCarouselRefreshIntervalSeconds(
+                obj.optInt("carousel_refresh_interval_seconds", target.carouselRefreshIntervalSeconds),
+            )
+        }
+        if (obj.has("carousel_progressive")) {
+            target.setCarouselProgressive(
+                obj.optBoolean("carousel_progressive", target.isCarouselProgressive),
+            )
+        }
+        if (obj.has("carousel_max_ads")) {
+            target.setCarouselMaxAds(obj.optInt("carousel_max_ads", target.carouselMaxAds))
+        }
+        if (obj.has("carousel_preload")) {
+            target.setCarouselPreload(obj.optBoolean("carousel_preload", target.isCarouselPreload))
+        }
         if (obj.has("bypass_cooldown_check")) {
             target.setBypassCooldownCheck(
                 obj.optBoolean("bypass_cooldown_check", target.isBypassCooldownCheck),
@@ -325,6 +350,13 @@ class AdoreAds private constructor() {
         if (obj.has("media_aspect_ratio")) {
             target.setMediaAspectRatio(
                 obj.optString("media_aspect_ratio", target.mediaAspectRatio),
+            )
+        }
+        // Let a preload walk the whole ad_ids waterfall instead of only the top floor. Remote so a
+        // placement that starts no-filling on unit 1 can be switched over without a release.
+        if (obj.has("preload_waterfall")) {
+            target.setPreloadWaterfall(
+                obj.optBoolean("preload_waterfall", target.isPreloadWaterfall),
             )
         }
         if (obj.has("smart_refresh")) {

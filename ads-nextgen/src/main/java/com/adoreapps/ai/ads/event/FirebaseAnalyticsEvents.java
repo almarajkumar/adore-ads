@@ -396,7 +396,31 @@ public class FirebaseAnalyticsEvents {
         public static final String FALLBACK_USED = "ad_fallback_used";  // pool/backup used
         public static final String SHOW_BLOCKED  = "ad_show_blocked";   // gated by cooldown/premium/etc.
         public static final String SKIPPED       = "ad_skipped";        // user skipped
+        // A filled ad that was destroyed WITHOUT ever being displayed. Until this existed the
+        // only way to spot a wasted fill was the absence of an ad_show after an ad_load_success,
+        // which is ambiguous — a killed process looks identical. This makes the waste explicit
+        // and, via wasted_reason, says which mechanism burned it.
+        public static final String WASTED        = "ad_wasted";         // filled, never shown
+        // Impression-level ad revenue, routed through the placement choke point so a single
+        // listener sees earnings with the placement attached. The sink's onAdPaid still fires
+        // independently (Firebase ad_impression value + attribution SDKs) — this is additive.
+        public static final String PAID          = "ad_paid";           // revenue reported
         private AdEvent() {}
+    }
+
+    /** Why a filled ad was thrown away unshown. Values for {@code wasted_reason}. */
+    public static final class WastedReason {
+        /** Sat in the preload cache past the expiry window. */
+        public static final String EXPIRED       = "expired";
+        /** The screen went away while the ad was in flight or still cached. */
+        public static final String SCREEN_LEFT   = "screen_left";
+        /** Cache dropped explicitly (clear()/placement reset). */
+        public static final String CACHE_CLEARED = "cache_cleared";
+        /** A concurrent load won the cache slot; this one had nowhere to go. */
+        public static final String DUPLICATE     = "duplicate";
+        /** A cached set was too small to use (carousel needs at least two). */
+        public static final String INCOMPLETE_SET = "incomplete_set";
+        private WastedReason() {}
     }
 
     /**
@@ -432,10 +456,84 @@ public class FirebaseAnalyticsEvents {
         params.putString("ad_platform", AD_PLATFORM_ADMOB);
         FirebaseAnalytics.getInstance(c).logEvent(eventName, params);
 
+        // Tee to the host app, if it registered a listener. Every placement-aware ad event in the
+        // SDK passes through here, so one listener sees the whole funnel — request, fill, cache
+        // hit, show, impression, click, waste — already tagged with the placement. Firebase
+        // logging above is unaffected: this is an addition, never a replacement.
+        PlacementEventListener l = placementEventListener;
+        if (l != null) {
+            try {
+                l.onPlacementEvent(eventName, placementKey, adUnitId,
+                        adFormat != null ? adFormat.toString() : null, params);
+            } catch (Throwable t) {
+                // A misbehaving listener must never break ad delivery.
+                android.util.Log.w("AdEvent", "placement event listener threw: " + t);
+            }
+        }
+
         if (BuildLog.ENABLED) {
             android.util.Log.d("AdEvent", eventName + " | placement=" + placementKey
                     + " format=" + adFormat + " unit=" + adUnitId);
         }
+    }
+
+    /**
+     * Receives every placement-aware ad event the SDK emits. Register one to mirror the ad funnel
+     * somewhere else — your own backend, a debug overlay, a session summary.
+     *
+     * <p>Called on whatever thread produced the event (ad callbacks arrive on background threads),
+     * so implementations must be thread-safe and must not block: queue and batch, never do network
+     * I/O inline.
+     */
+    public interface PlacementEventListener {
+        /**
+         * @param eventName  one of the {@link AdEvent} constants
+         * @param placementKey placement the event belongs to, may be null for global events
+         * @param adUnitId   ad unit involved, may be null (e.g. a blocked show)
+         * @param adFormat   NATIVE / INTERSTITIAL / REWARDED / BANNER / APP_OPEN, may be null
+         * @param params     the full parameter bundle, including any extras such as
+         *                   {@code latency_ms}, {@code error_code}, {@code wasted_reason}
+         */
+        void onPlacementEvent(String eventName, String placementKey, String adUnitId,
+                              String adFormat, Bundle params);
+    }
+
+    private volatile PlacementEventListener placementEventListener;
+
+    /** Register (or clear, with null) the mirror for placement events. */
+    public void setPlacementEventListener(PlacementEventListener listener) {
+        this.placementEventListener = listener;
+    }
+
+    /**
+     * A filled ad was destroyed without ever being displayed.
+     *
+     * @param reason one of the {@link WastedReason} constants — the mechanism that burned it
+     */
+    /**
+     * Impression-level revenue for one ad, tagged with its placement.
+     *
+     * <p>Values are AdMob estimates — {@code precision} says how much to trust each one
+     * (ESTIMATED / PUBLISHER_PROVIDED / PRECISE / UNKNOWN). Micros are 1/1,000,000 of the
+     * currency unit, and {@code currency} is whatever AdMob reports for the account, so never
+     * assume USD when summing.
+     */
+    public void logPaid(Context ctx, String placementKey, String adUnitId, AdType adFormat,
+                        long valueMicros, String currencyCode, String precision, String adSource) {
+        Bundle b = new Bundle();
+        b.putLong("value_micros", valueMicros);
+        b.putDouble("value", valueMicros / 1000000.0);
+        b.putString("currency", currencyCode != null && !currencyCode.isEmpty() ? currencyCode : "USD");
+        b.putString("precision", precision != null ? precision : "UNKNOWN");
+        if (adSource != null) b.putString("ad_source", adSource);
+        logPlacementEvent(ctx, AdEvent.PAID, placementKey, adUnitId, adFormat, b);
+    }
+
+    public void logWasted(Context ctx, String placementKey, String adUnitId,
+                          AdType adFormat, String reason) {
+        Bundle b = new Bundle();
+        b.putString("wasted_reason", reason != null ? reason : "unknown");
+        logPlacementEvent(ctx, AdEvent.WASTED, placementKey, adUnitId, adFormat, b);
     }
 
     public void logRequest(Context ctx, String placementKey, String adUnitId, AdType adFormat) {

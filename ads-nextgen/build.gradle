@@ -141,7 +141,120 @@ afterEvaluate {
                 // 1.0.40 — adds @JvmOverloads to the NativeShowCallback showWithAutoRefresh overload.
                 //   Without it Java saw only the 9-arg form and an existing 8-arg call ending in a
                 //   NativeShowCallback bound to the other overload's (…, LifecycleOwner, String) form.
-                version = '1.0.40'
+                // 1.0.41 — native preload is waterfall-aware behind PlacementConfig.preload_waterfall
+                //   (default false, settable from the full-JSON Remote Config path). Previously
+                //   preloadOne() requested adUnitIds.first() only and gave up on NO_FILL, so a
+                //   placement whose top floor rarely fills never cached anything and every show
+                //   started from a cold shimmer. Off by default because a preload is speculative:
+                //   walking N units for a screen the user may never reach multiplies unshown
+                //   requests. Requires ads-core 1.0.20.
+                // 1.0.42 — logging only, no behaviour change. The end of a native waterfall was
+                //   silent: exhaustion, the default-pool fallback and a refused pool serve all
+                //   produced no logcat line, so "slot is blank" could not be told apart from
+                //   "house ad served". Adds [native] waterfall exhausted / FALLBACK / NO AD and
+                //   [pool-native] serve refused / serve MISS.
+                // 1.0.43 — auto-refresh now stops once a native load exhausts the whole waterfall
+                //   AND the house-ad pool. A dry placement used to re-request every unit on every
+                //   refresh interval for as long as the screen was up, with the slot already
+                //   collapsed, so none of it could produce an impression. Refresh restarts on the
+                //   next showWithAutoRefresh for that tag (screen re-entry), so a placement that
+                //   is merely dry right now isn't disabled for the session.
+                // 1.0.44 — the 1.0.43 refresh suppression missed its most costly case. When the
+                //   waterfall exhausted but the house-ad pool covered for it, the load "succeeded"
+                //   and refresh kept running: every interval re-requested the same dead units and
+                //   re-painted the house ad — including over a real ad an earlier load had shown.
+                //   Adds AdCallback.onFallbackAdServed(source) (no-op default, fired just before
+                //   onNativeAds on the pool path) and stops refresh on it too.
+                // 1.0.45 — auto-refresh now guarantees each rendered native a minimum time on
+                //   screen (native_min_display_seconds, default 10s) before it may be replaced.
+                //   The refresh clock runs from the start of the session, not from render, so a
+                //   slow fill could put an ad up and have the next tick replace it seconds later.
+                //   A tick that arrives early re-arms for the remainder rather than skipping.
+                // 1.0.46 — native_min_display_seconds default 10 -> 5.
+                // 1.0.47 — wire the minimum display window to Remote Config via
+                //   ad_native_min_display_seconds (mirrors ad_native_refresh_interval). Nothing
+                //   wrote native_min_display_seconds before, so 1.0.45/46 were release-only.
+                //   Absent key leaves the built-in default alone rather than reading as 0.
+                // 1.0.48 — carousel: caching, progressive loading, and auto-refresh.
+                //   * preloadCarousel(activity, key) warms a whole set behind carousel_preload;
+                //     showCarousel consumes it for a no-request, no-shimmer paint.
+                //   * carousel_progressive shows ONE ad (seeded from the single-ad preload cache
+                //     when warm, so often zero requests) and buys each later unit only after the
+                //     user has stayed a full slide interval with the slot on view. Built for
+                //     onboarding/language screens, where the parallel path spent N requests on a
+                //     screen too short to show N ads. carousel_max_ads caps the set.
+                //   * carousel_auto_refresh_enabled is finally wired (it parsed into
+                //     PlacementConfig since 1.0.x but nothing ever read it), interval from
+                //     carousel_refresh_interval_seconds, default 60s, with the same viewability
+                //     / video / min-display guards as the single-native refresh.
+                //   * stopAutoRefresh(tag) now also stops a carousel on that tag — screens that
+                //     only call stopAutoRefresh would otherwise leak one when RC turns their
+                //     placement into a carousel.
+                //   Requires ads-core 1.0.21. All three features default OFF.
+                // 1.0.49 — route carousel shows through runWhenViewable too. The carousel branch
+                //   returned before the viewability gate, so on a ViewPager (onboarding) a
+                //   neighbouring page could spend every unit before it was ever seen.
+                // 1.0.50 — observability for wasted fills.
+                //   * New AdEvent.WASTED ("ad_wasted") + WastedReason constants, logged whenever a
+                //     filled native is destroyed without ever being displayed: expired in the
+                //     preload cache, screen left while in flight, cache cleared, lost a cache race,
+                //     or a carousel set too small to use. Previously this was only inferable from
+                //     the ABSENCE of an ad_show, which a killed process looks identical to.
+                //   * FirebaseAnalyticsEvents.setPlacementEventListener(...) tees EVERY
+                //     placement-aware ad event (request, load, cache hit, show, impression, click,
+                //     waste ...) to the host app, already tagged with placement + format + unit.
+                //     Firebase logging is untouched; the listener is an addition. Called on the
+                //     producing thread, so implementations must queue rather than block.
+                // 1.0.51 — revenue through the placement choke point. New AdEvent.PAID ("ad_paid")
+                //   + logPaid(...), called from all five onAdPaid callbacks (native, interstitial,
+                //   rewarded, banner, app-open) with value_micros, currency, precision and
+                //   ad_source. Revenue previously reached only AdAnalytics.sink(), which carries
+                //   no placement — so a PlacementEventListener now sees earnings attributed to the
+                //   screen that produced them. The sink call is unchanged and still fires.
+                // 1.0.52 — a native served from the preload cache now logs ad_show, not only
+                //   ad_cache_hit. Preloaded placements (splash, language, onboarding) were
+                //   recording a fill from preloadOne and no show at all, so per-placement show
+                //   rate read 0%% for exactly the slots that preload — the ads were on screen,
+                //   the event was missing. Only the fresh-load path in loadWaterfall logged it.
+                // 1.0.53 — preloaded natives now report impressions, clicks and revenue. preloadAttempt
+                //   cached the ad WITHOUT an adEventCallback, so every placement that preloads
+                //   (splash, language, onboarding) reported no impression, no click and no
+                //   onAdPaid at all — clicks read 0 everywhere and their revenue was invisible.
+                //   The callback block is now one attachNativeEvents() helper used by both the
+                //   preload and fresh-load paths; the app-level AdCallback is carried on the
+                //   cache entry and pointed at the caller when the ad is served.
+                // 1.0.54 — a house ad served from the default pool now logs ad_show and gets the
+                //   same impression/click/revenue reporting as any other native. It previously
+                //   logged only ad_fallback_used, so a placement whose own units no-filled showed
+                //   a real ad while its numbers read requests + no-fills and nothing else — a
+                //   working fallback was indistinguishable from a broken placement. The pool hands
+                //   the same ad to several placements, so per-placement attribution of a house ad
+                //   is best-effort (last server wins); totals are correct.
+                // 1.0.55 — attribute a cache hit to the unit that FILLED it. PreloadHolder now carries
+                //   that unit; load() was crediting ad_cache_hit and ad_show to adUnitIds.first().
+                //   With preload_waterfall the cache is routinely filled by unit 2 after unit 1
+                //   no-fills, so per-unit rows disagreed with themselves — the show landed on the
+                //   unit that returned nothing while the impression (wired at preload with the
+                //   real unit) landed on the other. Placement totals were unaffected.
+                // 1.0.56 — house-ad accounting.
+                //   * A carousel's default-first house ad now logs ad_fallback_used, and its show
+                //     is attributed to the house unit. A carousel logs two shows (the default,
+                //     then the upgrade to real ads) but only its real fills were counted, so
+                //     carousel placements read over 100% show rate.
+                //   * The waterfall's fallback logged ad_fallback_used with an EMPTY ad unit, so
+                //     the house tally had no unit row to land on while its shows did — a unit
+                //     appeared with shows and nothing explaining them.
+                // 1.0.57 — carousel loads now report their outcome. loadCarouselAds logged the REQUEST
+                //   and then nothing — no ad_load_success, no ad_load_failed, and no adEventCallback
+                //   on the loaded ads — so a carousel placement could never record a fill, an
+                //   impression, a click or any revenue. Its shows (default-first, then the upgrade)
+                //   divided by zero fills is why gallery and generate_processing read 200%.
+                // 1.0.58 — a carousel now logs one ad_show per ad, against the unit that served it.
+                //   It logged a single show for the whole pager attributed to adUnitIds.first(),
+                //   while impressions arrive per ad on their own units — so a carousel's other
+                //   units showed impressions with zero shows (0%% show rate) and its first unit
+                //   collected shows it never served.
+                version = '1.0.58'
 
                 pom {
                     name = 'Adore Ads Next-Gen'

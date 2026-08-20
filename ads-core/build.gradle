@@ -49,7 +49,13 @@ afterEvaluate {
                 // 1.0.19 — PlacementConfig: is_set_aspect_ratio + media_aspect_ratio (any|landscape|portrait|
                 //   square) for native requests. Token strings, not the SDK enum, so ads-core stays
                 //   free of any ads-SDK dependency.
-                version = '1.0.19'
+                // 1.0.20 — PlacementConfig: preload_waterfall (default false). When set, a native
+                //   preload walks the whole ad_ids list instead of requesting only the top floor,
+                //   so a NO_FILL on unit 1 still ends with a cached ad from unit 2.
+                // 1.0.21 — PlacementConfig: carousel_progressive, carousel_max_ads, carousel_preload,
+                //   carousel_refresh_interval_seconds. Support for caching a carousel set, pacing
+                //   one that lives on a short-dwell screen, and refreshing one that doesn't.
+                version = '1.0.21'
 
                 pom {
                     name = 'Adore Ads Core'
