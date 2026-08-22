@@ -296,6 +296,10 @@ object AppOpenAdManager : Application.ActivityLifecycleCallbacks, DefaultLifecyc
                         .setPrecision(adValue.precisionType.name)
                         .build(),
                 )
+                FirebaseAnalyticsEvents.getInstance().logPaid(
+                    ctx, PLACEMENT_KEY, shownAdUnitId, AdType.APP_OPEN,
+                    adValue.valueMicros, adValue.currencyCode, adValue.precisionType.name, null,
+                )
             }
         }
         try {

@@ -3,6 +3,7 @@ package com.adoreapps.ai.ads.manager
 import com.adoreapps.ai.ads.core.MobileAdsInitializer
 
 import android.app.Activity
+import android.content.Context
 import android.graphics.Rect
 import android.os.Handler
 import android.os.Looper
@@ -111,7 +112,23 @@ object NativeAdManager {
     @Volatile private var binder: NativeAdBinder? = null
 
     // Per-placement preload cache (single freshest ad per placement, TTL-bounded).
-    private class PreloadHolder(val ad: NativeAd, val loadedAtMs: Long = System.currentTimeMillis())
+    private class PreloadHolder(
+        val ad: NativeAd,
+        /**
+         * The unit that actually FILLED this ad. With preload_waterfall the cache is often filled
+         * by unit 2 after unit 1 no-fills, so assuming adUnitIds.first() at serve time credits the
+         * cache hit and the show to a unit that returned nothing — while the impression, wired at
+         * preload time, lands on the real one. Per-unit rows then disagree with themselves.
+         */
+        val unitId: String = "",
+        val loadedAtMs: Long = System.currentTimeMillis(),
+    ) {
+        /**
+         * The app-level callback to notify for impressions/clicks on this ad. Null while the ad
+         * sits in the cache (no caller yet); set when it is served.
+         */
+        val callbackRef = java.util.concurrent.atomic.AtomicReference<AdCallback?>(null)
+    }
     private val preloadCache = ConcurrentHashMap<String, PreloadHolder>()
 
     // The currently-rendered native per container. Used to destroy the OUTGOING ad when a new
@@ -121,6 +138,14 @@ object NativeAdManager {
     // Whether the native currently in a container is playing video — auto-refresh defers while true
     // so a playing video ad isn't cut off (Google guidance: let video complete before refreshing).
     private val videoPlayingByContainer = Collections.synchronizedMap(WeakHashMap<FrameLayout, Boolean>())
+
+    /**
+     * When the ad currently in each container was rendered. Auto-refresh reads this to guarantee
+     * every ad a minimum time on screen: the refresh clock runs from the start of the session, so
+     * without this a load that takes 15s to fill can put an ad up and have the next tick replace
+     * it seconds later — a paid impression the user never had a chance to see.
+     */
+    private val renderedAtByContainer = Collections.synchronizedMap(WeakHashMap<FrameLayout, Long>())
     // Applied to every native request so video creatives start muted (policy + UX).
     private val nativeVideoOptions = VideoOptions.Builder().setStartMuted(true).build()
 
@@ -174,6 +199,7 @@ object NativeAdManager {
     private fun destroyRenderedAd(container: FrameLayout) {
         renderedAdByContainer.remove(container)?.let { runCatching { it.destroy() } }
         videoPlayingByContainer.remove(container)
+        renderedAtByContainer.remove(container)
     }
 
     // Per-tag auto-refresh sessions.
@@ -192,7 +218,24 @@ object NativeAdManager {
      */
     private const val MIN_VISIBLE_FRACTION_FOR_REQUEST = 0.5f
 
+    /** Seconds a rendered native is guaranteed on screen before auto-refresh may replace it. */
+    private const val DEFAULT_MIN_DISPLAY_SECONDS = 5L
+
     /** True when [v] is VISIBLE, shown, and at least [minFraction] of its height is on screen. */
+    /**
+     * Milliseconds the ad in [container] still owes its minimum display window, or 0 if it has
+     * already had it (or nothing is rendered). Tunable via the `native_min_display_seconds`
+     * setting; defaults to 10s.
+     */
+    private fun minDisplayRemainingMs(activity: Activity, container: FrameLayout): Long {
+        val renderedAt = renderedAtByContainer[container] ?: return 0L
+        val minMs = AdSettingsStore.getInstance(activity.applicationContext)
+            .getLong("native_min_display_seconds", DEFAULT_MIN_DISPLAY_SECONDS)
+            .coerceAtLeast(0L) * 1000L
+        val shownFor = System.currentTimeMillis() - renderedAt
+        return (minMs - shownFor).coerceAtLeast(0L)
+    }
+
     private fun isContainerViewable(v: View, minFraction: Float): Boolean {
         if (v.visibility != View.VISIBLE || !v.isShown) return false
         val h = v.height
@@ -259,11 +302,34 @@ object NativeAdManager {
         this.binder = binder
     }
 
+    /**
+     * Record that a filled native was destroyed without ever reaching the screen.
+     *
+     * Passes a null Context deliberately — these fire from cache maintenance and from callbacks
+     * whose Activity may already be gone, and FirebaseAnalyticsEvents falls back to the
+     * application context it was initialised with. The unit id is unknown at every one of these
+     * sites (the cache holds ads, not the unit that filled them), so it is reported as null; the
+     * placement is what matters for a waste report.
+     */
+    /** The configured house ad unit, used when reporting a default-pool ad. */
+    private fun houseUnitId(): String = runCatching {
+        com.adoreapps.ai.ads.AdoreAds.getInstance().getConfig()?.defaultNativeAdId ?: ""
+    }.getOrDefault("")
+
+    private fun reportWasted(placementKey: String, reason: String) {
+        Log.d("AdsDebug", "[native] $placementKey WASTED — $reason (filled, never shown)")
+        runCatching {
+            FirebaseAnalyticsEvents.getInstance()
+                .logWasted(null, placementKey, null, AdType.NATIVE, reason)
+        }
+    }
+
     private fun cachedFresh(placementKey: String): NativeAd? {
         val h = preloadCache[placementKey] ?: return null
         if (System.currentTimeMillis() - h.loadedAtMs > AdConstants.AD_EXPIRY_MS) {
             preloadCache.remove(placementKey)
             runCatching { h.ad.destroy() }   // expired + unused — release its resources
+            reportWasted(placementKey, FirebaseAnalyticsEvents.WastedReason.EXPIRED)
             return null
         }
         return h.ad
@@ -368,7 +434,10 @@ object NativeAdManager {
     /** Drop any cached ad for [placementKey]. */
     @JvmStatic
     fun clear(placementKey: String) {
-        preloadCache.remove(placementKey)?.let { runCatching { it.ad.destroy() } }
+        preloadCache.remove(placementKey)?.let {
+            runCatching { it.ad.destroy() }
+            reportWasted(placementKey, FirebaseAnalyticsEvents.WastedReason.CACHE_CLEARED)
+        }
     }
 
     private fun preloadOne(activity: Activity, placementKey: String) {
@@ -388,21 +457,56 @@ object NativeAdManager {
         if (!placement.isEnabled || placement.adUnitIds.isEmpty()) {
             Log.d("AdsDebug", "[preload-native] $placementKey skip — disabled/empty"); return
         }
-        val adUnitId = if (useTestAdIds) AdConstants.TEST_NATIVE_AD_ID else placement.adUnitIds.first()
-        Log.d("AdsDebug", "[preload-native] $placementKey START unit=$adUnitId")
-        val ctx = activity.applicationContext
+        val units = if (useTestAdIds) listOf(AdConstants.TEST_NATIVE_AD_ID) else placement.adUnitIds
+        // Only walk past the top floor when the placement opted in via `preload_waterfall`.
+        // Off by default: a preload is speculative, so falling through N units for a screen the
+        // user may never reach multiplies requests that are never shown.
+        val lastIndex = if (placement.isPreloadWaterfall) units.size - 1 else 0
+        preloadAttempt(activity.applicationContext, placementKey, units, 0, lastIndex)
+    }
+
+    /**
+     * Request [units]`[index]` into the preload cache, falling through to `index + 1` on failure
+     * until [lastIndex]. Mirrors the on-demand waterfall in [loadWaterfall], except a failure at
+     * the end is terminal — a preload has no caller to notify, the cache simply stays empty and
+     * the show-time load does its own waterfall.
+     */
+    private fun preloadAttempt(
+        ctx: Context,
+        placementKey: String,
+        units: List<String>,
+        index: Int,
+        lastIndex: Int,
+    ) {
+        if (index > lastIndex) return
+        val adUnitId = units[index]
+        val step = if (lastIndex > 0) " [${index + 1}/${lastIndex + 1}]" else ""
+        Log.d("AdsDebug", "[preload-native] $placementKey START$step unit=$adUnitId")
         FirebaseAnalyticsEvents.getInstance().logRequest(ctx, placementKey, adUnitId, AdType.NATIVE)
         MobileAdsInitializer.runWhenReady {
         NativeAdLoader.load(
             buildNativeRequest(adUnitId, placementKey),
             object : NativeAdLoaderCallback {
                 override fun onNativeAdLoaded(nativeAd: NativeAd) {
-                    preloadCache[placementKey] = PreloadHolder(nativeAd)
+                    val holder = PreloadHolder(nativeAd, adUnitId)
+                    preloadCache[placementKey] = holder
+                    // Reporting is attached HERE, not at serve time: the SDK fires impression and
+                    // click on the ad object itself, so an ad cached without this reports nothing
+                    // no matter how it is later displayed.
+                    attachNativeEvents(nativeAd, ctx, placementKey, adUnitId, holder.callbackRef)
                     Log.d("AdsDebug", "[preload-native] $placementKey LOADED unit=$adUnitId")
                     FirebaseAnalyticsEvents.getInstance().logLoadSuccess(ctx, placementKey, adUnitId, AdType.NATIVE, 0)
                 }
                 override fun onAdFailedToLoad(adError: LoadAdError) {
                     Log.w("AdsDebug", "[preload-native] $placementKey FAILED unit=$adUnitId: ${adError.code.name}: ${adError.message}")
+                    if (index < lastIndex) {
+                        // Another request may have filled the cache while this one was in flight.
+                        if (cachedFresh(placementKey) != null) {
+                            Log.d("AdsDebug", "[preload-native] $placementKey stop — cache filled meanwhile")
+                            return
+                        }
+                        preloadAttempt(ctx, placementKey, units, index + 1, lastIndex)
+                    }
                 }
             },
         )
@@ -462,13 +566,27 @@ object NativeAdManager {
         }
         // Serve from preload cache if a fresh ad is available (consume + re-warm).
         cachedFresh(placementKey)?.let { cached ->
-            preloadCache.remove(placementKey)
+            // Take the entry ONCE, before removing it — everything below needs it, and reading
+            // the map again after remove() silently yields null.
+            val holder = preloadCache.remove(placementKey)
+            // Point the ad's already-attached reporting at this caller, so the app is told about
+            // impressions and clicks on a preloaded ad exactly as it is for a freshly loaded one.
+            holder?.callbackRef?.set(callback)
+            // The unit that filled it, not the placement's top floor — see PreloadHolder.unitId.
+            val cachedUnit = holder?.unitId?.takeIf { it.isNotEmpty() }
+                ?: ids.firstOrNull() ?: ""
             FirebaseAnalyticsEvents.getInstance()
-                .logCacheHit(ctx, placementKey, ids.firstOrNull() ?: "", AdType.NATIVE)
+                .logCacheHit(ctx, placementKey, cachedUnit, AdType.NATIVE)
+            // A cache hit is still a show — the ad is being handed to the caller to display right
+            // now, exactly as on the fresh-load path below. Without this the preloaded placements
+            // (splash, language, onboarding) recorded fills with no shows, so their show rate read
+            // 0% while the ads were plainly on screen.
+            FirebaseAnalyticsEvents.getInstance()
+                .logShow(ctx, placementKey, cachedUnit, AdType.NATIVE)
             mainHandler.post {
                 callback.onAdLoaded()
                 callback.onNativeAds(ApAdNative(cached))
-                callback.onNativeAds(ApAdNative(cached), ids.firstOrNull() ?: "")
+                callback.onNativeAds(ApAdNative(cached), cachedUnit)
             }
             preloadOne(activity, placementKey) // background re-warm
             return
@@ -565,14 +683,22 @@ object NativeAdManager {
             // Keep the shimmer up while the carousel does its parallel load; showCarousel
             // hides it once the pager is populated (or on empty / failure).
             showShimmer(shimmer)
-            showCarousel(activity, container, layoutId, placementKey, tag, lifecycleOwner, shimmer)
+            // Same viewability deferral the single-native path gets: on a ViewPager (onboarding)
+            // neighbouring pages exist before they're seen, and a carousel requesting from one
+            // spends every unit on a slot that may never come on screen.
+            runWhenViewable(container, lifecycleOwner) {
+                showCarousel(activity, container, layoutId, placementKey, tag, lifecycleOwner, shimmer)
+            }
             return
         }
         stopAutoRefresh(tag)
         // Start the shimmer now so it animates through the viewability wait + load.
         showShimmer(shimmer)
         runWhenViewable(container, lifecycleOwner) {
-            loadAndShow(activity, container, shimmer, layoutId, placementKey, null, aspectRatio)
+            loadAndShow(
+                activity, container, shimmer, layoutId, placementKey,
+                stopRefreshOnExhaustion(tag, placementKey), aspectRatio,
+            )
         }
 
         if (!autoRefreshEnabled) return
@@ -583,6 +709,14 @@ object NativeAdManager {
         val runnable = object : Runnable {
             override fun run() {
                 if (session.stopped) return
+                // Never cut an ad's minimum display window short — re-arm for the remainder
+                // instead of skipping, so the ad is replaced as soon as it has had its time.
+                val owed = minDisplayRemainingMs(activity, container)
+                if (owed > 0L) {
+                    Log.d("AdsDebug", "[native] refresh deferred ${owed}ms — current ad hasn't had its minimum display yet (tag=$tag)")
+                    mainHandler.postDelayed(this, owed)
+                    return
+                }
                 if (!activity.isFinishing && !activity.isDestroyed) {
                     // Only re-request when the container is at least 50% on screen —
                     // refreshing an off-screen native burns fills with no impression.
@@ -590,7 +724,10 @@ object NativeAdManager {
                         Log.d("AdsDebug", "[native] refresh skipped — video playing (tag=$tag)")
                     } else if (isContainerViewable(container, MIN_VISIBLE_FRACTION_FOR_REQUEST)) {
                         // Re-render without the shimmer on refreshes.
-                        loadAndShow(activity, container, null, layoutId, placementKey, null, aspectRatio)
+                        loadAndShow(
+                            activity, container, null, layoutId, placementKey,
+                            stopRefreshOnExhaustion(tag, placementKey), aspectRatio,
+                        )
                     } else {
                         Log.d("AdsDebug", "[native] refresh skipped — container <50% visible (tag=$tag)")
                     }
@@ -642,7 +779,9 @@ object NativeAdManager {
             Log.d("AdsDebug", "[native] -> routing $placementKey to showCarousel (callback variant)")
             // Keep the shimmer up while the carousel loads; showCarousel hides it when done.
             showShimmer(shimmer)
-            showCarousel(activity, container, layoutId, placementKey, tag, lifecycleOwner, shimmer)
+            runWhenViewable(container, lifecycleOwner) {
+                showCarousel(activity, container, layoutId, placementKey, tag, lifecycleOwner, shimmer)
+            }
             // Fire onAdShown best-effort once carousel population is in motion;
             // showCarousel itself logs ad_show on success.
             showCallback?.onAdShown()
@@ -667,6 +806,7 @@ object NativeAdManager {
                         hideShimmer(shimmer)
                         showCallback?.onAdNotAvailable()
                     }
+                    stopRefreshOnExhaustion(tag, placementKey).onAdFailedToLoad(error)
                 }
             }, aspectRatio)
         }
@@ -679,12 +819,21 @@ object NativeAdManager {
         val runnable = object : Runnable {
             override fun run() {
                 if (session.stopped) return
+                val owed = minDisplayRemainingMs(activity, container)
+                if (owed > 0L) {
+                    Log.d("AdsDebug", "[native] refresh deferred ${owed}ms — current ad hasn't had its minimum display yet (tag=$tag)")
+                    mainHandler.postDelayed(this, owed)
+                    return
+                }
                 if (!activity.isFinishing && !activity.isDestroyed) {
                     // Only re-request when the container is at least 50% on screen.
                     if (videoPlayingByContainer[container] == true) {
                         Log.d("AdsDebug", "[native] refresh skipped — video playing (tag=$tag)")
                     } else if (isContainerViewable(container, MIN_VISIBLE_FRACTION_FOR_REQUEST)) {
-                        loadAndShow(activity, container, null, layoutId, placementKey)
+                        loadAndShow(
+                            activity, container, null, layoutId, placementKey,
+                            stopRefreshOnExhaustion(tag, placementKey),
+                        )
                     } else {
                         Log.d("AdsDebug", "[native] refresh skipped — container <50% visible (tag=$tag)")
                     }
@@ -714,13 +863,57 @@ object NativeAdManager {
         renderInto(activity, nativeAd, container, layoutId)
     }
 
-    /** Stop the auto-refresh loop bound to [tag]. */
+    /**
+     * Callback that shuts the auto-refresh loop down once a load has failed all the way through —
+     * every ad unit in the waterfall AND the house-ad pool.
+     *
+     * A placement with no demand otherwise re-requests its whole waterfall every refresh interval
+     * for as long as the screen is up: 2 units every 20s on a screen the user sits on for a minute
+     * is 6 guaranteed no-fills that can't produce an impression, because the slot is already
+     * collapsed. Refresh resumes on the next [showWithAutoRefresh] for this tag (screen re-entry),
+     * which starts a fresh session — so this suppresses the dry loop without disabling refresh for
+     * the placement.
+     *
+     * Only exhaustion reaches here; per-unit failures recurse inside [loadWaterfall] and never
+     * surface as a callback.
+     */
+    private fun stopRefreshOnExhaustion(tag: String, placementKey: String) = object : AdCallback() {
+        override fun onAdFailedToLoad(error: com.adoreapps.ai.ads.wrapper.ApAdError) {
+            stop("waterfall + house pool dry")
+        }
+
+        // A house ad on screen means the waterfall was exhausted just the same — the pool merely
+        // covered for it. Refreshing from here can only re-request the same dead units and, worse,
+        // paint the house ad over a real ad that a previous load had rendered.
+        override fun onFallbackAdServed(source: String?) {
+            stop("waterfall dry, serving house ad")
+        }
+
+        private fun stop(why: String) {
+            if (refreshSessions.containsKey(tag)) {
+                Log.d("AdsDebug", "[native] $placementKey auto-refresh stopped (tag=$tag) — $why; will retry on screen re-entry")
+                stopAutoRefresh(tag)
+            }
+        }
+    }
+
+    /**
+     * Stop the auto-refresh loop bound to [tag] — and any carousel on the same tag.
+     *
+     * A tag identifies one screen's ad slot, and a caller shutting a screen down has no way to
+     * know whether Remote Config made that slot a carousel today. Without this, flipping
+     * `carousel: true` on a placement whose screen only calls stopAutoRefresh (and passes no
+     * LifecycleOwner) would leave the slide loop posting and the ads undestroyed after the
+     * activity is gone. showWithAutoRefresh returns before this call on the carousel path, so
+     * nothing here can tear down a carousel that is still being set up.
+     */
     @JvmStatic
     fun stopAutoRefresh(tag: String) {
         refreshSessions.remove(tag)?.let { session ->
             session.stopped = true
             session.runnable?.let { mainHandler.removeCallbacks(it) }
         }
+        stopCarousel(tag)
     }
 
     @JvmStatic
@@ -741,9 +934,33 @@ object NativeAdManager {
         var slideRunnable: Runnable? = null
         @Volatile var isDefault = false                    // true while the default-pool ad is showing
         val shownAtMs: Long = System.currentTimeMillis()   // when this content went on screen
+
+        // --- progressive mode ---
+        /** Next index into the placement's unit list to try for a top-up. */
+        @Volatile var nextUnitIndex = 1
+        /** One top-up at a time; never queue a second request behind an unfinished one. */
+        @Volatile var fetchInFlight = false
+
+        // --- auto-refresh ---
+        var refreshRunnable: Runnable? = null
     }
 
     private val carouselSessions = ConcurrentHashMap<String, CarouselSession>()
+
+    /**
+     * Warm carousel sets, keyed by placement. Separate from [preloadCache] because that holds a
+     * single ad per key; a carousel needs the whole set and must not disturb the single-ad
+     * semantics every other screen depends on.
+     */
+    private val carouselCache = ConcurrentHashMap<String, MutableList<PreloadHolder>>()
+
+    /**
+     * The unit each carousel ad was loaded from. A carousel displays several ads from several
+     * units, but the show was logged once for the whole pager against adUnitIds.first() — so the
+     * other units collected impressions with no shows to divide them by, and the first collected
+     * shows it never served. Weak keys: this must not keep a destroyed ad alive.
+     */
+    private val carouselAdUnit = Collections.synchronizedMap(WeakHashMap<NativeAd, String>())
 
     // Carousel: if ALL real ad units fail, retry the whole load with backoff before giving up.
     private const val CAROUSEL_MAX_RETRIES = 2
@@ -789,22 +1006,225 @@ object NativeAdManager {
             return
         }
         stopCarousel(tag)
-        val ids = if (useTestAdIds) listOf(AdConstants.TEST_NATIVE_AD_ID) else placement.adUnitIds.distinct()
+        val ids = carouselUnitIds(placement)
         Log.d("AdsDebug", "[carousel] showCarousel(key=$placementKey, tag=$tag) " +
             "units=${ids.size} circular=${placement.isCarouselCircular} " +
-            "interval=${placement.carouselSlideIntervalSeconds}s testIds=$useTestAdIds")
+            "interval=${placement.carouselSlideIntervalSeconds}s testIds=$useTestAdIds " +
+            "progressive=${placement.isCarouselProgressive}")
+
+        // Warm set from preloadCarousel(): paint it immediately, no shimmer, no requests.
+        val cached = takeCachedCarousel(placementKey)
+        if (cached != null) {
+            buildCarousel(activity, container, adLayoutId, cached, placement, placementKey, tag, lifecycleOwner, shimmer, false)
+            return
+        }
+
+        // Progressive: one ad now, the rest earned by dwell. See showCarouselProgressive.
+        if (placement.isCarouselProgressive) {
+            showCarouselProgressive(activity, container, adLayoutId, placement, placementKey, ids, tag, lifecycleOwner, shimmer)
+            return
+        }
 
         // Default-first: show a default-pool native immediately (first position) so the slot is
         // never blank, then load the real carousel ads in the background and replace when ready.
         val defaultAd = DefaultAdPool.consumeDefaultNativeAd(activity)?.ads
         if (defaultAd != null) {
             Log.d("AdsDebug", "[carousel] $placementKey default-first — showing default native while real ads load")
+            // Same accounting as the waterfall's fallback: a house ad shown here is one more ad
+            // that became available to show. Without it a carousel logged two shows (the default,
+            // then the upgrade) against only its real fills, and the slot read over 100%.
+            FirebaseAnalyticsEvents.getInstance().logFallbackUsed(
+                ctx, placementKey, houseUnitId(), AdType.NATIVE, "carousel_default_first",
+            )
             buildCarousel(activity, container, adLayoutId, listOf(defaultAd), placement, placementKey, tag, lifecycleOwner, shimmer, true)
         } else {
             showShimmer(shimmer)
         }
 
         loadCarouselWithRetry(activity, container, adLayoutId, placement, placementKey, ids, tag, lifecycleOwner, shimmer, 0)
+    }
+
+    /**
+     * Progressive carousel — built for short-dwell screens (onboarding, language selection).
+     *
+     * Page 1 comes from [load], which serves the single-ad preload cache when one is warm: on
+     * onboarding that ad has already been paid for, so the carousel starts at **zero additional
+     * requests**. Only if the cache is cold does it cost the usual one waterfall.
+     *
+     * Every later page is earned. [maybeFetchNextUnit] fires one slide interval later, and only
+     * if the user is still on the screen with the slot on view — so a request is issued only
+     * after the previous ad has had a full interval to be seen. A user who leaves after three
+     * seconds costs one request, not N, which is the difference between this and the parallel
+     * path that requests every unit up front.
+     */
+    private fun showCarouselProgressive(
+        activity: Activity,
+        container: FrameLayout,
+        @LayoutRes adLayoutId: Int,
+        placement: PlacementConfig,
+        placementKey: String,
+        ids: List<String>,
+        tag: String,
+        lifecycleOwner: LifecycleOwner?,
+        shimmer: View?,
+    ) {
+        showShimmer(shimmer)
+        Log.d("AdsDebug", "[carousel] $placementKey progressive START — page 1 via preload cache or waterfall")
+        load(
+            activity,
+            placementKey,
+            object : AdCallback() {
+                override fun onNativeAds(nativeAd: ApAdNative) {
+                    mainHandler.post {
+                        if (activity.isFinishing || activity.isDestroyed) {
+                            runCatching { nativeAd.getNativeAd().destroy() }
+                            reportWasted(placementKey, FirebaseAnalyticsEvents.WastedReason.SCREEN_LEFT)
+                            return@post
+                        }
+                        buildCarousel(
+                            activity, container, adLayoutId, listOf(nativeAd.getNativeAd()),
+                            placement, placementKey, tag, lifecycleOwner, shimmer, false,
+                        )
+                        // Drive top-ups from the slide loop. buildCarousel only starts the loop
+                        // for >1 ad, and progressive always starts at exactly 1.
+                        carouselSessions[tag]?.let { session ->
+                            startProgressiveTopUps(activity, container, placement, placementKey, ids, tag, session)
+                        }
+                    }
+                }
+
+                override fun onAdFailedToLoad(error: com.adoreapps.ai.ads.wrapper.ApAdError) {
+                    mainHandler.post {
+                        hideShimmer(shimmer)
+                        container.removeAllViews()
+                        container.visibility = View.GONE
+                        Log.w("AdsDebug", "[carousel] $placementKey progressive — page 1 failed; slot collapsed")
+                    }
+                }
+            },
+        )
+    }
+
+    /**
+     * Start the loop that tops a progressive carousel up, one ad per slide interval.
+     * Slides and fetches share one runnable so a stopped session kills both.
+     */
+    private fun startProgressiveTopUps(
+        activity: Activity,
+        container: FrameLayout,
+        placement: PlacementConfig,
+        placementKey: String,
+        ids: List<String>,
+        tag: String,
+        session: CarouselSession,
+    ) {
+        session.slideRunnable?.let { mainHandler.removeCallbacks(it) }
+        val runnable = object : Runnable {
+            override fun run() {
+                if (session.stopped) return
+                maybeFetchNextUnit(activity, container, placement, placementKey, ids, tag, session)
+                val count = session.adapter.getAdsCount()
+                if (count > 1) {
+                    val next = session.pager.currentItem + 1
+                    session.pager.setCurrentItem(next, true)
+                }
+                if (!session.stopped) mainHandler.postDelayed(this, session.intervalMs)
+            }
+        }
+        session.slideRunnable = runnable
+        mainHandler.postDelayed(runnable, session.intervalMs)
+    }
+
+    /**
+     * Request the next unit for a progressive carousel, if it has been earned.
+     *
+     * Every guard here exists to keep a request from being spent on an ad that can't be seen:
+     * the screen must still be alive, the slot at least half on view, the cap not reached, and
+     * no earlier fetch still outstanding. A failure simply advances to the next unit — the
+     * carousel keeps running with what it already has.
+     */
+    private fun maybeFetchNextUnit(
+        activity: Activity,
+        container: FrameLayout,
+        placement: PlacementConfig,
+        placementKey: String,
+        ids: List<String>,
+        tag: String,
+        session: CarouselSession,
+    ) {
+        if (session.fetchInFlight) return
+        if (session.nextUnitIndex >= ids.size) return
+        val cap = if (placement.carouselMaxAds > 0) placement.carouselMaxAds else ids.size
+        if (session.adapter.getAdsCount() >= cap) return
+        if (activity.isFinishing || activity.isDestroyed) return
+        if (!isContainerViewable(container, MIN_VISIBLE_FRACTION_FOR_REQUEST)) {
+            Log.d("AdsDebug", "[carousel] $placementKey top-up skipped — slot <50% visible (tag=$tag)")
+            return
+        }
+        val index = session.nextUnitIndex
+        session.nextUnitIndex = index + 1
+        session.fetchInFlight = true
+        val adUnitId = ids[index]
+        val ctx = activity.applicationContext
+        Log.d("AdsDebug", "[carousel] $placementKey top-up (${index + 1}/${ids.size}) unit=$adUnitId — earned by dwell")
+        AdAnalytics.sink().onAdRequest(ctx, AdType.NATIVE, adUnitId)
+        FirebaseAnalyticsEvents.getInstance().logRequest(ctx, placementKey, adUnitId, AdType.NATIVE)
+        MobileAdsInitializer.runWhenReady {
+        NativeAdLoader.load(
+            buildNativeRequest(adUnitId, placementKey),
+            object : NativeAdLoaderCallback {
+                override fun onNativeAdLoaded(nativeAd: NativeAd) {
+                    mainHandler.post {
+                        session.fetchInFlight = false
+                        // The screen may have gone while this was in flight.
+                        if (session.stopped || carouselSessions[tag] !== session) {
+                            runCatching { nativeAd.destroy() }
+                            reportWasted(placementKey, FirebaseAnalyticsEvents.WastedReason.SCREEN_LEFT)
+                            Log.d("AdsDebug", "[carousel] $placementKey top-up discarded — session gone")
+                            return@post
+                        }
+                        val merged = session.adapter.currentAds() + nativeAd
+                        session.adapter.setAds(merged)
+                        if (session.adapter.isCircular() && merged.size > 1) {
+                            // Keep the page the user is on; only re-anchor from the single-ad
+                            // state, where the virtual range hasn't been meaningful yet.
+                            if (merged.size == 2) {
+                                session.pager.setCurrentItem(session.adapter.getStartPosition(), false)
+                            }
+                        }
+                        FirebaseAnalyticsEvents.getInstance()
+                            .logLoadSuccess(ctx, placementKey, adUnitId, AdType.NATIVE, 0)
+                        Log.d("AdsDebug", "[carousel] $placementKey top-up LOADED unit=$adUnitId (now ${merged.size} ads)")
+                    }
+                }
+
+                override fun onAdFailedToLoad(adError: LoadAdError) {
+                    mainHandler.post { session.fetchInFlight = false }
+                    Log.w("AdsDebug", "[carousel] $placementKey top-up FAILED unit=$adUnitId: ${adError.code.name}: ${adError.message}")
+                }
+            },
+        )
+        }
+    }
+
+    /**
+     * One show per ad in the carousel, each against the unit that actually served it.
+     *
+     * A carousel puts several ads on screen, so a single show for the whole pager both undercounts
+     * and misattributes: impressions arrive per ad on their own units, leaving those units with
+     * impressions and no shows while the placement's first unit collected shows it never served.
+     */
+    private fun logCarouselShows(
+        ctx: Context,
+        placementKey: String,
+        ads: List<NativeAd>,
+        isDefault: Boolean,
+    ) {
+        val house = houseUnitId()
+        for (ad in ads) {
+            val unit = if (isDefault) house else (carouselAdUnit[ad] ?: house)
+            FirebaseAnalyticsEvents.getInstance().logShow(ctx, placementKey, unit, AdType.NATIVE)
+        }
     }
 
     /** Build (or rebuild) the carousel pager for [ads] and start auto-slide. Destroys any prior. */
@@ -836,14 +1256,15 @@ object NativeAdManager {
         container.removeAllViews()
         container.addView(pagerView)
         container.visibility = View.VISIBLE
-        FirebaseAnalyticsEvents.getInstance()
-            .logShow(ctx, placementKey, placement.adUnitIds.firstOrNull() ?: "", AdType.NATIVE)
+        logCarouselShows(ctx, placementKey, ads, isDefault)
         val intervalMs = placement.carouselSlideIntervalSeconds.coerceAtLeast(2) * 1000L
         val session = CarouselSession(pager, adapter, intervalMs)
         session.isDefault = isDefault
         carouselSessions[tag] = session
         Log.d("AdsDebug", "[carousel] populated $placementKey (size=${ads.size}, default=$isDefault) intervalMs=$intervalMs")
         if (ads.size > 1) startSliding(tag, session)
+        // Never refresh over the house ad — the real ads are already on their way in.
+        if (!isDefault) startCarouselRefresh(activity, container, adLayoutId, placement, placementKey, tag, lifecycleOwner, session)
         lifecycleOwner?.lifecycle?.addObserver(object : DefaultLifecycleObserver {
             override fun onDestroy(owner: LifecycleOwner) {
                 stopCarousel(tag)
@@ -887,8 +1308,7 @@ object NativeAdManager {
         }
         pager.alpha = 0f
         pager.animate().alpha(1f).setDuration(250).start()
-        FirebaseAnalyticsEvents.getInstance()
-            .logShow(ctx, placementKey, placement.adUnitIds.firstOrNull() ?: "", AdType.NATIVE)
+        logCarouselShows(ctx, placementKey, ads, false)
         // Fresh session (isDefault=false) so the real ads get their own slider.
         val session = CarouselSession(pager, adapter, old.intervalMs)
         carouselSessions[tag] = session
@@ -962,6 +1382,78 @@ object NativeAdManager {
         }
     }
 
+    /**
+     * Periodically reload a carousel's whole set and swap it in place, so a user parked on a
+     * long-dwell screen sees fresh creatives instead of the same two cycling for minutes.
+     * Opt-in per placement via `carousel_auto_refresh_enabled`, interval from
+     * `carousel_refresh_interval_seconds` (default 60s).
+     *
+     * Deliberately skipped for progressive placements: those live on screens the user passes
+     * through in seconds, where a reload could only duplicate work the top-up loop is already
+     * pacing.
+     *
+     * Guards mirror the single-native refresh — nothing is requested unless the slot is at least
+     * half on view, no video is mid-play, and the current set has had its minimum display. A
+     * reload that fills nothing leaves the existing ads alone rather than blanking the slot.
+     */
+    private fun startCarouselRefresh(
+        activity: Activity,
+        container: FrameLayout,
+        @LayoutRes adLayoutId: Int,
+        placement: PlacementConfig,
+        placementKey: String,
+        tag: String,
+        lifecycleOwner: LifecycleOwner?,
+        session: CarouselSession,
+    ) {
+        if (!autoRefreshEnabled) return
+        if (!placement.isCarouselAutoRefreshEnabled) return
+        if (placement.isCarouselProgressive) return
+        val intervalMs = placement.carouselRefreshIntervalSeconds.coerceAtLeast(10) * 1000L
+        val runnable = object : Runnable {
+            override fun run() {
+                if (session.stopped || carouselSessions[tag] !== session) return
+                if (activity.isFinishing || activity.isDestroyed) return
+                val reasonToSkip = when {
+                    videoPlayingByContainer[container] == true -> "video playing"
+                    !isContainerViewable(container, MIN_VISIBLE_FRACTION_FOR_REQUEST) -> "slot <50% visible"
+                    System.currentTimeMillis() - session.shownAtMs < intervalMs -> "current set too new"
+                    else -> null
+                }
+                if (reasonToSkip != null) {
+                    Log.d("AdsDebug", "[carousel] $placementKey refresh skipped — $reasonToSkip (tag=$tag)")
+                    mainHandler.postDelayed(this, intervalMs)
+                    return
+                }
+                Log.d("AdsDebug", "[carousel] $placementKey refresh — reloading ${carouselUnitIds(placement).size} unit(s)")
+                loadCarouselAds(activity.applicationContext, placementKey, carouselUnitIds(placement)) { loaded ->
+                    mainHandler.post {
+                        if (session.stopped || carouselSessions[tag] !== session) {
+                            for (ad in loaded) {
+                                runCatching { ad.destroy() }
+                                reportWasted(placementKey, FirebaseAnalyticsEvents.WastedReason.SCREEN_LEFT)
+                            }
+                            return@post
+                        }
+                        if (loaded.isEmpty()) {
+                            Log.w("AdsDebug", "[carousel] $placementKey refresh filled nothing — keeping current ads")
+                            mainHandler.postDelayed(this, intervalMs)
+                            return@post
+                        }
+                        // upgradeCarousel installs a fresh session; carry the loop onto it.
+                        upgradeCarousel(activity, container, adLayoutId, loaded, placement, placementKey, tag, lifecycleOwner)
+                        carouselSessions[tag]?.let { fresh ->
+                            startCarouselRefresh(activity, container, adLayoutId, placement, placementKey, tag, lifecycleOwner, fresh)
+                        }
+                    }
+                }
+            }
+        }
+        session.refreshRunnable = runnable
+        mainHandler.postDelayed(runnable, intervalMs)
+        Log.d("AdsDebug", "[carousel] $placementKey auto-refresh armed every ${intervalMs / 1000}s (tag=$tag)")
+    }
+
     private fun startSliding(tag: String, session: CarouselSession) {
         val runnable = object : Runnable {
             override fun run() {
@@ -993,17 +1485,36 @@ object NativeAdManager {
             AdAnalytics.sink().onAdRequest(ctx, AdType.NATIVE, adUnitId)
             FirebaseAnalyticsEvents.getInstance().logRequest(ctx, placementKey, adUnitId, AdType.NATIVE)
             Log.d("AdsDebug", "[carousel] $placementKey load (${idx + 1}/${ids.size}) unit=$adUnitId")
+            val carouselLoadStart = System.currentTimeMillis()
             MobileAdsInitializer.runWhenReady {
             NativeAdLoader.load(
                 buildNativeRequest(adUnitId, placementKey),
                 object : NativeAdLoaderCallback {
                     override fun onNativeAdLoaded(nativeAd: NativeAd) {
                         loaded.add(nativeAd)
+                        // Carousel loads reported the REQUEST and then nothing at all — no fill,
+                        // no failure, and no event callback — so a carousel placement could never
+                        // record a fill, an impression, a click or a rupee of revenue. Its shows
+                        // (default-first, then the upgrade) were divided by zero fills, which is
+                        // why gallery and generate_processing read 200%.
+                        AdAnalytics.sink().onAdLoaded(ctx, AdType.NATIVE, adUnitId)
+                        FirebaseAnalyticsEvents.getInstance().logLoadSuccess(
+                            ctx, placementKey, adUnitId, AdType.NATIVE,
+                            System.currentTimeMillis() - carouselLoadStart,
+                        )
+                        attachNativeEvents(nativeAd, ctx, placementKey, adUnitId,
+                            java.util.concurrent.atomic.AtomicReference(null))
+                        carouselAdUnit[nativeAd] = adUnitId
                         Log.d("AdsDebug", "[carousel] $placementKey LOADED unit=$adUnitId (${loaded.size}/${ids.size} so far)")
                         if (remaining.decrementAndGet() == 0) onComplete(ArrayList(loaded))
                     }
 
                     override fun onAdFailedToLoad(adError: LoadAdError) {
+                        FirebaseAnalyticsEvents.getInstance().logLoadFailed(
+                            ctx, placementKey, adUnitId, AdType.NATIVE,
+                            adError.code.ordinal, "${adError.code.name}: ${adError.message ?: "load failed"}",
+                            System.currentTimeMillis() - carouselLoadStart,
+                        )
                         Log.w("AdsDebug", "[carousel] $placementKey FAILED unit=$adUnitId: ${adError.code.name}: ${adError.message}")
                         if (remaining.decrementAndGet() == 0) onComplete(ArrayList(loaded))
                     }
@@ -1013,11 +1524,103 @@ object NativeAdManager {
         }
     }
 
+    /**
+     * Take the warm carousel set for [placementKey], or null if there isn't a usable one.
+     * CONSUMING: the entry is removed, because the ads are handed to an adapter that owns and
+     * eventually destroys them — leaving them in the map would hand the same (destroyed) ads to
+     * the next screen. Expired ads are destroyed and dropped; a set that expires below two ads is
+     * discarded entirely rather than degrading a carousel into a single static ad.
+     */
+    private fun takeCachedCarousel(placementKey: String): List<NativeAd>? {
+        val holders = carouselCache.remove(placementKey) ?: return null
+        val now = System.currentTimeMillis()
+        val fresh = ArrayList<NativeAd>(holders.size)
+        for (h in holders) {
+            if (now - h.loadedAtMs > AdConstants.AD_EXPIRY_MS) {
+                runCatching { h.ad.destroy() }
+                reportWasted(placementKey, FirebaseAnalyticsEvents.WastedReason.EXPIRED)
+            } else fresh.add(h.ad)
+        }
+        if (fresh.size < 2) {
+            for (ad in fresh) {
+                runCatching { ad.destroy() }
+                reportWasted(placementKey, FirebaseAnalyticsEvents.WastedReason.INCOMPLETE_SET)
+            }
+            Log.d("AdsDebug", "[carousel-preload] $placementKey cache unusable (${fresh.size} fresh) — discarded")
+            return null
+        }
+        Log.d("AdsDebug", "[carousel-preload] $placementKey cache HIT (${fresh.size} ads)")
+        return fresh
+    }
+
+    /**
+     * Warm a carousel placement's whole set ahead of the show, so the screen paints real ads with
+     * no shimmer and no requests. Opt-in per placement via `carousel_preload` — this costs one
+     * request per unit whether or not the user ever reaches the screen, so it belongs only on
+     * placements whose show point is near-certain.
+     *
+     * No-op when a warm set is already held, when the placement isn't a carousel, or under the
+     * usual premium/consent/enabled gates.
+     */
+    @JvmStatic
+    fun preloadCarousel(activity: Activity, placementKey: String) {
+        if (carouselCache.containsKey(placementKey)) {
+            Log.d("AdsDebug", "[carousel-preload] $placementKey skip — already warm"); return
+        }
+        if (PurchaseManager.getInstance().isPurchased) {
+            Log.d("AdsDebug", "[carousel-preload] $placementKey skip — premium"); return
+        }
+        if (!ConsentManager.getInstance(activity).canRequestAds()) {
+            Log.d("AdsDebug", "[carousel-preload] $placementKey skip — no consent"); return
+        }
+        val placement = placements[placementKey] ?: run {
+            Log.d("AdsDebug", "[carousel-preload] $placementKey skip — unregistered"); return
+        }
+        if (!placement.isEnabled || placement.adUnitIds.isEmpty()) {
+            Log.d("AdsDebug", "[carousel-preload] $placementKey skip — disabled/empty"); return
+        }
+        if (!placement.isCarousel) {
+            Log.d("AdsDebug", "[carousel-preload] $placementKey skip — not a carousel placement"); return
+        }
+        if (!placement.isCarouselPreload) {
+            Log.d("AdsDebug", "[carousel-preload] $placementKey skip — carousel_preload off"); return
+        }
+        val ids = carouselUnitIds(placement)
+        Log.d("AdsDebug", "[carousel-preload] $placementKey START — ${ids.size} unit(s)")
+        loadCarouselAds(activity.applicationContext, placementKey, ids) { loaded ->
+            if (loaded.isEmpty()) {
+                Log.w("AdsDebug", "[carousel-preload] $placementKey nothing filled")
+                return@loadCarouselAds
+            }
+            // A concurrent show may have warmed it meanwhile; don't strand the loser's ads.
+            val holders = loaded.mapTo(ArrayList()) { PreloadHolder(it) }
+            val prev = carouselCache.putIfAbsent(placementKey, holders)
+            if (prev != null) {
+                for (h in holders) {
+                    runCatching { h.ad.destroy() }
+                    reportWasted(placementKey, FirebaseAnalyticsEvents.WastedReason.DUPLICATE)
+                }
+                Log.d("AdsDebug", "[carousel-preload] $placementKey discarded — cache filled meanwhile")
+            } else {
+                Log.d("AdsDebug", "[carousel-preload] $placementKey CACHED ${loaded.size} ad(s)")
+            }
+        }
+    }
+
+    /** Unit ids for a carousel, honouring test mode and the `carousel_max_ads` cap. */
+    private fun carouselUnitIds(placement: PlacementConfig): List<String> {
+        val ids = if (useTestAdIds) listOf(AdConstants.TEST_NATIVE_AD_ID)
+                  else placement.adUnitIds.distinct()
+        val cap = placement.carouselMaxAds
+        return if (cap in 1 until ids.size) ids.take(cap) else ids
+    }
+
     @JvmStatic
     fun stopCarousel(tag: String) {
         carouselSessions.remove(tag)?.let { session ->
             session.stopped = true
             session.slideRunnable?.let { mainHandler.removeCallbacks(it) }
+            session.refreshRunnable?.let { mainHandler.removeCallbacks(it) }
             session.adapter.destroy()
         }
     }
@@ -1025,6 +1628,73 @@ object NativeAdManager {
     @JvmStatic
     fun stopAllCarousels() {
         for (tag in carouselSessions.keys.toList()) stopCarousel(tag)
+    }
+
+    /**
+     * Wire impression / click / paid reporting onto a native.
+     *
+     * Every native must get this, however it was loaded. Preloaded ads previously got none of it —
+     * `preloadAttempt` cached the ad without an [NativeAdEventCallback] — so the placements that
+     * preload (splash, language, onboarding) reported no impressions, no clicks and no revenue at
+     * all, while the identical ad loaded on demand reported all three.
+     *
+     * [callbackRef] carries the app-level [AdCallback] to notify. At preload time there is no
+     * caller yet, so it starts null and is filled in when the ad is served from the cache; the
+     * analytics side fires either way.
+     */
+    private fun attachNativeEvents(
+        nativeAd: NativeAd,
+        ctx: Context,
+        placementKey: String,
+        adUnitId: String,
+        callbackRef: java.util.concurrent.atomic.AtomicReference<AdCallback?>,
+    ) {
+        // Next-gen fires adEventCallback on background threads — bounce user callbacks to main.
+        nativeAd.adEventCallback = object : NativeAdEventCallback {
+            override fun onAdShowedFullScreenContent() {}
+            override fun onAdDismissedFullScreenContent() {}
+            override fun onAdFailedToShowFullScreenContent(error: FullScreenContentError) {
+                AdAnalytics.sink().onAdShowFailed(
+                    ctx, AdType.NATIVE, adUnitId, error.message ?: "show failed"
+                )
+            }
+            override fun onAdImpression() {
+                AdAnalytics.sink().onAdImpression(
+                    ctx,
+                    AdImpressionEvent.Builder()
+                        .setAdType(AdType.NATIVE)
+                        .setAdUnitId(adUnitId)
+                        .build(),
+                )
+                FirebaseAnalyticsEvents.getInstance()
+                    .logImpression(ctx, placementKey, adUnitId, AdType.NATIVE)
+                callbackRef.get()?.let { cb -> mainHandler.post { cb.onAdImpression() } }
+            }
+            override fun onAdClicked() {
+                AdAnalytics.sink().onAdClicked(ctx, AdType.NATIVE, adUnitId)
+                FirebaseAnalyticsEvents.getInstance()
+                    .logClick(ctx, placementKey, adUnitId, AdType.NATIVE)
+                callbackRef.get()?.let { cb -> mainHandler.post { cb.onAdClicked() } }
+            }
+            override fun onAdPaid(adValue: AdValue) {
+                // Impression-level ad revenue — powers Firebase ad_impression value
+                // + ad-revenue attribution downstream via the sink.
+                AdAnalytics.sink().onAdPaid(
+                    ctx,
+                    AdImpressionEvent.Builder()
+                        .setAdType(AdType.NATIVE)
+                        .setAdUnitId(adUnitId)
+                        .setValueMicros(adValue.valueMicros)
+                        .setCurrencyCode(adValue.currencyCode)
+                        .setPrecision(adValue.precisionType.name)
+                        .build(),
+                )
+                FirebaseAnalyticsEvents.getInstance().logPaid(
+                    ctx, placementKey, adUnitId, AdType.NATIVE,
+                    adValue.valueMicros, adValue.currencyCode, adValue.precisionType.name, null,
+                )
+            }
+        }
     }
 
     private fun loadWaterfall(
@@ -1036,20 +1706,46 @@ object NativeAdManager {
         aspectRatio: String? = null,
     ) {
         if (index >= ids.size) {
-            // House-ad fallback pool before giving up.
+            // House-ad fallback pool before giving up. Both outcomes are logged: without them the
+            // end of a waterfall is invisible in logcat, and "no ad on screen" can't be told apart
+            // from "house ad served" or "pool refused to serve".
+            Log.d("AdsDebug", "[native] $placementKey waterfall exhausted after ${ids.size} unit(s) — trying default pool")
             val pooled = DefaultAdPool.getDefaultNativeAd(activity)
             if (pooled != null) {
                 val pooledAd = pooled.ads
+                Log.d("AdsDebug", "[native] $placementKey FALLBACK — serving default pool native")
+                val poolCtx = activity.applicationContext
+                val fbUnit: String = houseUnitId().ifEmpty { pooled.unitID ?: "" }
+                // Attribute the house count to the house UNIT, not to nothing. With an empty unit
+                // the per-unit breakdown showed a row with shows but no house count to explain
+                // them, because the fallback tally had no unit to land on.
                 FirebaseAnalyticsEvents.getInstance().logFallbackUsed(
-                    activity.applicationContext, placementKey, "", AdType.NATIVE, "default_pool",
+                    poolCtx, placementKey, fbUnit, AdType.NATIVE, "default_pool",
                 )
+                // A house ad is still an ad the user looks at. Without these two lines the slot
+                // recorded requests, no-fills and nothing else — the screen showed an ad while
+                // the numbers said the placement never showed one, which is exactly how a healthy
+                // fallback reads as a broken placement.
+                // Report the real house ad unit so revenue reconciles against AdMob; the pool's
+                // own label ("default_native") is not an ad unit id.
+                val poolUnit: String = houseUnitId().ifEmpty { pooled.unitID ?: "" }
+                FirebaseAnalyticsEvents.getInstance()
+                    .logShow(poolCtx, placementKey, poolUnit, AdType.NATIVE)
+                // Impression / click / revenue reporting for the pooled ad. The pool hands the
+                // SAME ad to more than one placement (getDefaultNativeAd is non-consuming), and
+                // NativeAd holds a single callback, so the most recent placement to serve it owns
+                // the reporting — totals stay right, per-placement attribution is best-effort.
+                attachNativeEvents(pooledAd, poolCtx, placementKey, poolUnit,
+                    java.util.concurrent.atomic.AtomicReference(callback))
                 mainHandler.post {
+                    callback.onFallbackAdServed("default_pool")
                     callback.onAdLoaded()
                     callback.onNativeAds(ApAdNative(pooledAd))
                     callback.onNativeAds(ApAdNative(pooledAd), "")
                 }
                 return
             }
+            Log.w("AdsDebug", "[native] $placementKey NO AD — default pool empty or not servable; container will collapse")
             mainHandler.post {
                 callback.onAdFailedToLoad(ApAdError.unknown("Native waterfall exhausted"))
             }
@@ -1075,49 +1771,8 @@ object NativeAdManager {
                         System.currentTimeMillis() - loadStart,
                     )
                     FirebaseAnalyticsEvents.getInstance().logShow(ctx, placementKey, adUnitId, AdType.NATIVE)
-                    // Next-gen fires adEventCallback on background threads —
-                    // bounce user callbacks to main.
-                    nativeAd.adEventCallback = object : NativeAdEventCallback {
-                        override fun onAdShowedFullScreenContent() {}
-                        override fun onAdDismissedFullScreenContent() {}
-                        override fun onAdFailedToShowFullScreenContent(error: FullScreenContentError) {
-                            AdAnalytics.sink().onAdShowFailed(
-                                ctx, AdType.NATIVE, adUnitId, error.message ?: "show failed"
-                            )
-                        }
-                        override fun onAdImpression() {
-                            AdAnalytics.sink().onAdImpression(
-                                ctx,
-                                AdImpressionEvent.Builder()
-                                    .setAdType(AdType.NATIVE)
-                                    .setAdUnitId(adUnitId)
-                                    .build(),
-                            )
-                            FirebaseAnalyticsEvents.getInstance()
-                                .logImpression(ctx, placementKey, adUnitId, AdType.NATIVE)
-                            mainHandler.post { callback.onAdImpression() }
-                        }
-                        override fun onAdClicked() {
-                            AdAnalytics.sink().onAdClicked(ctx, AdType.NATIVE, adUnitId)
-                            FirebaseAnalyticsEvents.getInstance()
-                                .logClick(ctx, placementKey, adUnitId, AdType.NATIVE)
-                            mainHandler.post { callback.onAdClicked() }
-                        }
-                        override fun onAdPaid(adValue: AdValue) {
-                            // Impression-level ad revenue — powers Firebase ad_impression value
-                            // + ad-revenue attribution downstream via the sink.
-                            AdAnalytics.sink().onAdPaid(
-                                ctx,
-                                AdImpressionEvent.Builder()
-                                    .setAdType(AdType.NATIVE)
-                                    .setAdUnitId(adUnitId)
-                                    .setValueMicros(adValue.valueMicros)
-                                    .setCurrencyCode(adValue.currencyCode)
-                                    .setPrecision(adValue.precisionType.name)
-                                    .build(),
-                            )
-                        }
-                    }
+                    attachNativeEvents(nativeAd, ctx, placementKey, adUnitId,
+                        java.util.concurrent.atomic.AtomicReference(callback))
                     mainHandler.post {
                         callback.onAdLoaded()
                         callback.onNativeAds(ApAdNative(nativeAd))
@@ -1150,6 +1805,8 @@ object NativeAdManager {
         // resources aren't leaked across auto-refresh / rebind (next-gen needs explicit destroy()).
         val prev = renderedAdByContainer.put(container, newNativeAd)
         if (prev != null && prev !== newNativeAd) runCatching { prev.destroy() }
+        // Start this ad's minimum-display window. Every render path lands here.
+        renderedAtByContainer[container] = System.currentTimeMillis()
         // Track video playback (start-muted is set at request time). Auto-refresh reads this to
         // defer while a video is playing so it isn't cut off mid-play.
         videoPlayingByContainer.remove(container)

@@ -39,6 +39,20 @@ public class PlacementConfig {
     private boolean carouselCircular = true;
     private boolean carouselAutoRefreshEnabled = false;
     private boolean carousel = false;
+    // Progressive carousel: request ONE ad, show it, and only fetch the next unit after the
+    // user has stayed long enough for that ad to have been seen. Page 1 is seeded from the
+    // single-ad preload cache when one is warm, so it costs no request at all. Built for
+    // short-dwell screens (onboarding, language) where firing every unit in parallel would
+    // buy impressions the user is never on screen long enough to see.
+    private boolean carouselProgressive = false;
+    // Hard cap on carousel size. 0 = every configured unit. Set this below the unit count on a
+    // screen the user leaves quickly — an ad that never gets its slide is a wasted request.
+    private int carouselMaxAds = 0;
+    // Warm the whole carousel set ahead of the show. Costs N requests for a screen the user may
+    // never reach, so enable only where the show point is near-certain.
+    private boolean carouselPreload = false;
+    // Seconds between full carousel reloads when carouselAutoRefreshEnabled is on.
+    private int carouselRefreshIntervalSeconds = 60;
     private boolean smartRefresh = false;
     // v1.0.16 — when true, the placement consumes the shared global
     // InterstitialAdPreloader queue (one ad unit, app-wide). When false,
@@ -59,6 +73,12 @@ public class PlacementConfig {
     // genuinely needs it. Held as a token string rather than the SDK enum so ads-core stays
     // free of any ads-SDK dependency; NativeAdManager maps it when building the request.
     // One of: any | landscape | portrait | square (see MEDIA_ASPECT_* below).
+    // When true, a PRELOAD for this placement walks the full ad_ids waterfall instead of
+    // requesting only the highest-priority unit — a NO_FILL on unit 1 then tries unit 2, and so
+    // on, caching whichever fills. Off by default because it turns one preload request into up
+    // to N, and a placement the user may never reach would multiply the waste. Turn it on where
+    // the top floor no-fills often AND the show point is near-certain.
+    private boolean preloadWaterfall = false;
     private boolean setAspectRatio = false;
     private String mediaAspectRatio = MEDIA_ASPECT_ANY;
 
@@ -95,6 +115,10 @@ public class PlacementConfig {
         this.carouselCircular = b.carouselCircular;
         this.carouselAutoRefreshEnabled = b.carouselAutoRefreshEnabled;
         this.carousel = b.carousel;
+        this.carouselProgressive = b.carouselProgressive;
+        this.carouselMaxAds = b.carouselMaxAds;
+        this.carouselPreload = b.carouselPreload;
+        this.carouselRefreshIntervalSeconds = b.carouselRefreshIntervalSeconds;
         this.smartRefresh = b.smartRefresh;
         this.preloadEnabled = b.preloadEnabled;
         this.collapsibleAnchor = b.collapsibleAnchor != null ? b.collapsibleAnchor : CollapsibleAnchor.NONE;
@@ -102,6 +126,7 @@ public class PlacementConfig {
         this.remoteAdUnitsKey = b.remoteAdUnitsKey != null ? b.remoteAdUnitsKey : "";
         this.remoteConfigKey = b.remoteConfigKey != null ? b.remoteConfigKey : "";
         this.bypassCooldownCheck = b.bypassCooldownCheck;
+        this.preloadWaterfall = b.preloadWaterfall;
         this.setAspectRatio = b.setAspectRatio;
         this.mediaAspectRatio = b.mediaAspectRatio != null ? b.mediaAspectRatio : MEDIA_ASPECT_ANY;
     }
@@ -117,6 +142,10 @@ public class PlacementConfig {
     public boolean isCarouselCircular() { return carouselCircular; }
     public boolean isCarouselAutoRefreshEnabled() { return carouselAutoRefreshEnabled; }
     public boolean isCarousel() { return carousel; }
+    public boolean isCarouselProgressive() { return carouselProgressive; }
+    public int getCarouselMaxAds() { return carouselMaxAds; }
+    public boolean isCarouselPreload() { return carouselPreload; }
+    public int getCarouselRefreshIntervalSeconds() { return carouselRefreshIntervalSeconds; }
     public boolean isSmartRefresh() { return smartRefresh; }
     public boolean isPreloadEnabled() { return preloadEnabled; }
     public CollapsibleAnchor getCollapsibleAnchor() { return collapsibleAnchor; }
@@ -127,6 +156,7 @@ public class PlacementConfig {
     public boolean hasRemoteAdUnitsKey() { return remoteAdUnitsKey != null && !remoteAdUnitsKey.isEmpty(); }
     public boolean hasRemoteConfigKey() { return remoteConfigKey != null && !remoteConfigKey.isEmpty(); }
     public boolean isBypassCooldownCheck() { return bypassCooldownCheck; }
+    public boolean isPreloadWaterfall() { return preloadWaterfall; }
     public boolean isSetAspectRatio() { return setAspectRatio; }
     public String getMediaAspectRatio() { return mediaAspectRatio; }
 
@@ -142,6 +172,10 @@ public class PlacementConfig {
     public void setCarouselCircular(boolean circular) { this.carouselCircular = circular; }
     public void setCarouselAutoRefreshEnabled(boolean enabled) { this.carouselAutoRefreshEnabled = enabled; }
     public void setCarousel(boolean carousel) { this.carousel = carousel; }
+    public void setCarouselProgressive(boolean enabled) { this.carouselProgressive = enabled; }
+    public void setCarouselMaxAds(int max) { this.carouselMaxAds = Math.max(0, max); }
+    public void setCarouselPreload(boolean enabled) { this.carouselPreload = enabled; }
+    public void setCarouselRefreshIntervalSeconds(int seconds) { this.carouselRefreshIntervalSeconds = Math.max(10, seconds); }
     public void setSmartRefresh(boolean enabled) { this.smartRefresh = enabled; }
     public void setPreloadEnabled(boolean enabled) { this.preloadEnabled = enabled; }
     public void setCollapsibleAnchor(CollapsibleAnchor anchor) {
@@ -151,6 +185,7 @@ public class PlacementConfig {
     public void setRemoteAdUnitsKey(String key) { this.remoteAdUnitsKey = key != null ? key : ""; }
     public void setRemoteConfigKey(String key) { this.remoteConfigKey = key != null ? key : ""; }
     public void setBypassCooldownCheck(boolean bypass) { this.bypassCooldownCheck = bypass; }
+    public void setPreloadWaterfall(boolean enabled) { this.preloadWaterfall = enabled; }
     public void setSetAspectRatio(boolean set) { this.setAspectRatio = set; }
     public void setMediaAspectRatio(String ratio) {
         this.mediaAspectRatio = ratio != null && !ratio.trim().isEmpty() ? ratio.trim() : MEDIA_ASPECT_ANY;
@@ -175,6 +210,10 @@ public class PlacementConfig {
         private boolean carouselCircular = true;
         private boolean carouselAutoRefreshEnabled = false;
         private boolean carousel = false;
+        private boolean carouselProgressive = false;
+        private int carouselMaxAds = 0;
+        private boolean carouselPreload = false;
+        private int carouselRefreshIntervalSeconds = 60;
         private boolean smartRefresh = false;
         private boolean preloadEnabled = false;
         private CollapsibleAnchor collapsibleAnchor = CollapsibleAnchor.NONE;
@@ -182,6 +221,7 @@ public class PlacementConfig {
         private String remoteAdUnitsKey = "";
         private String remoteConfigKey = "";
         private boolean bypassCooldownCheck = false;
+        private boolean preloadWaterfall = false;
         private boolean setAspectRatio = false;
         private String mediaAspectRatio = MEDIA_ASPECT_ANY;
 
@@ -199,6 +239,10 @@ public class PlacementConfig {
         public Builder setCarouselCircular(boolean circular) { this.carouselCircular = circular; return this; }
         public Builder setCarouselAutoRefreshEnabled(boolean enabled) { this.carouselAutoRefreshEnabled = enabled; return this; }
         public Builder setCarousel(boolean carousel) { this.carousel = carousel; return this; }
+        public Builder setCarouselProgressive(boolean enabled) { this.carouselProgressive = enabled; return this; }
+        public Builder setCarouselMaxAds(int max) { this.carouselMaxAds = Math.max(0, max); return this; }
+        public Builder setCarouselPreload(boolean enabled) { this.carouselPreload = enabled; return this; }
+        public Builder setCarouselRefreshIntervalSeconds(int seconds) { this.carouselRefreshIntervalSeconds = Math.max(10, seconds); return this; }
         public Builder setSmartRefresh(boolean enabled) { this.smartRefresh = enabled; return this; }
         public Builder setPreloadEnabled(boolean enabled) { this.preloadEnabled = enabled; return this; }
         public Builder setCollapsibleAnchor(CollapsibleAnchor anchor) {
@@ -219,6 +263,10 @@ public class PlacementConfig {
         }
         public Builder setBypassCooldownCheck(boolean bypass) {
             this.bypassCooldownCheck = bypass;
+            return this;
+        }
+        public Builder setPreloadWaterfall(boolean enabled) {
+            this.preloadWaterfall = enabled;
             return this;
         }
         public Builder setSetAspectRatio(boolean set) {
