@@ -143,6 +143,12 @@ class AdoreAds private constructor() {
         InterstitialAdManager.cooldownSeconds =
             rcm.getLong("ad_interstitial_cooldown", cfg.interstitialCooldownSeconds)
 
+        // Default pre-show hold for interstitials that opt into the "loading ad" beat. A caller
+        // may still pass a per-request value; this only moves the default. Missing key → 0 (off).
+        InterstitialAdManager.interstitialPreShowDelayMs =
+            rcm.getLong("ad_interstitial_preshow_delay_ms",
+                InterstitialAdManager.interstitialPreShowDelayMs).coerceAtLeast(0L)
+
         val refreshInterval =
             rcm.getLong("ad_native_refresh_interval", cfg.nativeRefreshIntervalSeconds)
         AdSettingsStore.getInstance(app).setLong("native_refresh_interval", refreshInterval)

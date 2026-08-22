@@ -67,6 +67,16 @@ object InterstitialAdManager {
      */
     @Volatile var interstitialTimeoutMs: Long = AdConstants.DEFAULT_INTERSTITIAL_TIMEOUT_MS
 
+    /**
+     * Default hold (ms) applied between an ad becoming ready and [InterstitialAd.show]. It exists
+     * so a caller showing a "loading ad" dialog can present it as a short, deliberate beat that
+     * appears only once an ad is actually in hand — never over the load itself. The load stays
+     * silent; the beat starts at fill. `onAdLoaded` fires the instant the ad is ready (before the
+     * hold), so the caller shows its dialog then; the ad appears after the hold. Default 0 (off).
+     * Callers pass a per-request value via the delay-carrying [loadAndShowByPlacement] overload.
+     */
+    @Volatile var interstitialPreShowDelayMs: Long = 0L
+
     @Volatile private var useTestAdIds: Boolean = false
     @Volatile private var appContext: Context? = null
 
@@ -140,7 +150,7 @@ object InterstitialAdManager {
         activity: Activity,
         placementKey: String,
         adFinished: AdFinished,
-    ) = startRequest(activity, placementKey, adFinished, null)
+    ) = startRequest(activity, placementKey, adFinished, null, interstitialPreShowDelayMs)
 
     /** Variant taking [AdCallback] for fine-grained event notifications. */
     @JvmStatic
@@ -148,7 +158,20 @@ object InterstitialAdManager {
         activity: Activity,
         placementKey: String,
         callback: AdCallback,
-    ) = startRequest(activity, placementKey, null, callback)
+    ) = startRequest(activity, placementKey, null, callback, interstitialPreShowDelayMs)
+
+    /**
+     * As above, but with a per-request pre-show hold. Pass 0 to show the instant the ad is ready
+     * (default behaviour); pass e.g. 2500 to hold the ready ad ~2.5s so a caller can present a
+     * brief "loading ad" beat — shown from [AdCallback.onAdLoaded] — over the hold, not the load.
+     */
+    @JvmStatic
+    fun loadAndShowByPlacement(
+        activity: Activity,
+        placementKey: String,
+        callback: AdCallback,
+        preShowDelayMs: Long,
+    ) = startRequest(activity, placementKey, null, callback, preShowDelayMs)
 
     /**
      * Unified request path for both callback surfaces. Exactly one of [adFinished] / [callback]
@@ -160,6 +183,7 @@ object InterstitialAdManager {
         placementKey: String,
         adFinished: AdFinished?,
         callback: AdCallback?,
+        preShowDelayMs: Long,
     ) {
         attachContext(activity)
         val ctx = activity.applicationContext
@@ -202,11 +226,11 @@ object InterstitialAdManager {
                 FirebaseAnalyticsEvents.getInstance().logCacheHit(ctx, placementKey, "global", AdType.INTERSTITIAL)
                 mainHandler.post {
                     callback?.onResultInterstitialAd(ApInterstitialAd(preloaded))
-                    showOnMain(activity, preloaded, placementKey, "global", adFinished, callback)
+                    showOnMain(activity, preloaded, placementKey, "global", adFinished, callback, preShowDelayMs)
                 }
                 return
             }
-            onGiveUp(activity, placementKey, adFinished, callback)
+            onGiveUp(activity, placementKey, adFinished, callback, preShowDelayMs)
             return
         }
 
@@ -216,7 +240,7 @@ object InterstitialAdManager {
             FirebaseAnalyticsEvents.getInstance().logCacheHit(ctx, placementKey, "salvage", AdType.INTERSTITIAL)
             mainHandler.post {
                 callback?.onResultInterstitialAd(ApInterstitialAd(salvaged))
-                showOnMain(activity, salvaged, placementKey, "salvage", adFinished, callback)
+                showOnMain(activity, salvaged, placementKey, "salvage", adFinished, callback, preShowDelayMs)
             }
             return
         }
@@ -227,7 +251,7 @@ object InterstitialAdManager {
                 .logCacheHit(ctx, placementKey, placement.adUnitIds.firstOrNull() ?: "", AdType.INTERSTITIAL)
             mainHandler.post {
                 callback?.onResultInterstitialAd(ApInterstitialAd(preloaded))
-                showOnMain(activity, preloaded, placementKey, placement.adUnitIds.firstOrNull() ?: "", adFinished, callback)
+                showOnMain(activity, preloaded, placementKey, placement.adUnitIds.firstOrNull() ?: "", adFinished, callback, preShowDelayMs)
             }
             return
         }
@@ -244,11 +268,11 @@ object InterstitialAdManager {
         val giveUp = Runnable {
             if (done.compareAndSet(false, true)) {
                 Log.d("AdsDebug", "[inter] $placementKey budget elapsed (${budgetMs}ms) — giving up")
-                onGiveUp(activity, placementKey, adFinished, callback)
+                onGiveUp(activity, placementKey, adFinished, callback, preShowDelayMs)
             }
         }
         mainHandler.postDelayed(giveUp, budgetMs)
-        loadWaterfall(activity, ids, 0, placementKey, deadlineAt, done, giveUp, adFinished, callback)
+        loadWaterfall(activity, ids, 0, placementKey, deadlineAt, done, giveUp, adFinished, callback, preShowDelayMs)
     }
 
     private fun loadWaterfall(
@@ -261,6 +285,7 @@ object InterstitialAdManager {
         giveUp: Runnable,
         adFinished: AdFinished?,
         callback: AdCallback?,
+        preShowDelayMs: Long,
     ) {
         if (done.get()) return
         val ctx = activity.applicationContext
@@ -269,7 +294,7 @@ object InterstitialAdManager {
             if (done.compareAndSet(false, true)) {
                 mainHandler.removeCallbacks(giveUp)
                 Log.w(TAG, "Interstitial waterfall exhausted for '$placementKey'")
-                onGiveUp(activity, placementKey, adFinished, callback)
+                onGiveUp(activity, placementKey, adFinished, callback, preShowDelayMs)
             }
             return
         }
@@ -301,9 +326,8 @@ object InterstitialAdManager {
                         System.currentTimeMillis() - loadStart,
                     )
                     mainHandler.post {
-                        callback?.onAdLoaded()
                         callback?.onResultInterstitialAd(ApInterstitialAd(ad))
-                        showOnMain(activity, ad, placementKey, adUnitId, adFinished, callback)
+                        showOnMain(activity, ad, placementKey, adUnitId, adFinished, callback, preShowDelayMs)
                     }
                 }
 
@@ -316,7 +340,7 @@ object InterstitialAdManager {
                         System.currentTimeMillis() - loadStart,
                     )
                     // Try the next priority within the same budget window.
-                    loadWaterfall(activity, ids, index + 1, placementKey, deadlineAt, done, giveUp, adFinished, callback)
+                    loadWaterfall(activity, ids, index + 1, placementKey, deadlineAt, done, giveUp, adFinished, callback, preShowDelayMs)
                 }
             },
         )
@@ -332,6 +356,7 @@ object InterstitialAdManager {
         placementKey: String,
         adFinished: AdFinished?,
         callback: AdCallback?,
+        preShowDelayMs: Long,
     ) {
         val ctx = activity.applicationContext
         val pooled = DefaultAdPool.consumeDefaultInterstitialAd(activity)
@@ -341,7 +366,7 @@ object InterstitialAdManager {
                 .logFallbackUsed(ctx, placementKey, "", AdType.INTERSTITIAL, "default_pool")
             mainHandler.post {
                 callback?.onResultInterstitialAd(ApInterstitialAd(pooled))
-                showOnMain(activity, pooled, placementKey, "", adFinished, callback)
+                showOnMain(activity, pooled, placementKey, "", adFinished, callback, preShowDelayMs)
             }
             return
         }
@@ -356,6 +381,7 @@ object InterstitialAdManager {
         adUnitId: String,
         adFinished: AdFinished?,
         callback: AdCallback?,
+        preShowDelayMs: Long,
     ) {
         val ctx = activity.applicationContext
         if (activity.isFinishing || activity.isDestroyed) {
@@ -443,7 +469,32 @@ object InterstitialAdManager {
                 )
             }
         }
-        ad.show(activity)
+
+        // Signal "ad is in hand" now — a caller (e.g. a loading-ad dialog) hooks onAdLoaded to
+        // start its pre-show beat here, then the ad appears after the hold below. Fired for every
+        // path (fresh fill, cache hit, salvage, default pool) so the beat timing is consistent.
+        mainHandler.post { callback?.onAdLoaded() }
+
+        val delay = preShowDelayMs.coerceAtLeast(0L)
+        if (delay == 0L) {
+            ad.show(activity)
+            return
+        }
+        // Hold the ready ad briefly so the caller's beat is visible, then show. If the host went
+        // away during the hold, salvage the still-fresh ad instead of showing into a dead window.
+        mainHandler.postDelayed({
+            if (activity.isFinishing || activity.isDestroyed) {
+                Log.w(TAG, "Host gone during pre-show hold — salvaging interstitial for reuse")
+                SalvageCache.offer(ad)
+                FirebaseAnalyticsEvents.getInstance()
+                    .logShowBlocked(ctx, placementKey, AdType.INTERSTITIAL, "activity_destroyed")
+                adFinished?.onAdFailed()
+                callback?.onAdClosed()
+                callback?.onNextScreen()
+            } else {
+                ad.show(activity)
+            }
+        }, delay)
     }
 
     /** Terminal: no ad shown, but proceed to the next screen (not a failure). */

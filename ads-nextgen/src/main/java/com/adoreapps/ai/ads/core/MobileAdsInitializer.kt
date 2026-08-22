@@ -35,6 +35,22 @@ object MobileAdsInitializer {
     private const val MANIFEST_APP_ID_KEY = "com.google.android.gms.ads.APPLICATION_ID"
     private const val INIT_WARN_TIMEOUT_MS = 10_000L
 
+    /**
+     * How long queued ad loads wait for the FULL `MobileAds.initialize` completion callback
+     * before they are flushed anyway.
+     *
+     * The completion callback only fires once EVERY mediation adapter has resolved — and a
+     * broken/unconfigured adapter (observed: Liftoff/Vungle with no server-side App ID) times
+     * out at its own 30s ceiling, holding the callback — and therefore every queued ad load —
+     * hostage for the whole 30s. But the Google core adapter reports READY in ~1s (well before
+     * the aggregate), and ad loads only require the CORE SDK, so there is no reason to wait for
+     * the slowest third-party adapter. After this timeout we mark ready and flush: the core is
+     * long since up, and any adapter still initialising simply sits out the early auctions until
+     * it reports in. Each flushed action is already exception-guarded, so an over-eager flush can
+     * never crash — worst case a single early load no-fills and is retried on the next request.
+     */
+    private const val INIT_FLUSH_TIMEOUT_MS = 5_000L
+
     private val started = AtomicBoolean(false)
 
     @Volatile
@@ -82,6 +98,20 @@ object MobileAdsInitializer {
         }
         warnHandler.postDelayed(warn, INIT_WARN_TIMEOUT_MS)
 
+        // Bounded flush: don't let a slow/broken mediation adapter (e.g. Vungle timing out at
+        // 30s) block every queued ad load for the whole init. The Google core SDK is ready in
+        // ~1s, so once this timeout elapses we flush and let ads load; lagging adapters join
+        // later auctions when they report in. Idempotent with the completion callback below —
+        // whichever runs first wins, the other's markReadyAndFlush is a no-op.
+        val flushFallback = Runnable {
+            if (!isInitialized) {
+                Log.w("AdsDebug", "[init] core-ready flush after ${INIT_FLUSH_TIMEOUT_MS}ms — " +
+                    "releasing ${pending.size} queued ad-load(s) without waiting for slow adapters")
+                markReadyAndFlush()
+            }
+        }
+        warnHandler.postDelayed(flushFallback, INIT_FLUSH_TIMEOUT_MS)
+
         scope.launch {
             try {
                 // Pangle "Personalized Ads" consent, derived from the UMP-written IAB TCF
@@ -112,6 +142,7 @@ object MobileAdsInitializer {
                         }
                     }.onFailure { Log.w("AdsDebug", "[init] adapter-status dump failed: ${it.message}") }
                     warnHandler.removeCallbacks(warn)
+                    warnHandler.removeCallbacks(flushFallback)
                     markReadyAndFlush()
                     onComplete?.run()
                 }
@@ -166,14 +197,34 @@ object MobileAdsInitializer {
         Log.d("AdsDebug", "[init] Queued ad-load (waiting for MobileAds init) — queue=${pending.size}")
     }
 
+    private val flushed = AtomicBoolean(false)
+
+    /**
+     * Mark the SDK ready and drain the pending queue exactly once, on the main thread. Two
+     * triggers can call this — the [INIT_FLUSH_TIMEOUT_MS] core-ready fallback and the real
+     * `MobileAds.initialize` completion callback — so the [flushed] guard ensures the queue is
+     * drained by whichever fires first; the loser is a no-op. Draining on the main thread keeps
+     * ad-load calls (which must run there) off whatever thread the completion callback arrives on.
+     */
     private fun markReadyAndFlush() {
-        isInitialized = true
-        val n = pending.size
-        while (true) {
-            val r = pending.poll() ?: break
-            try { r.run() } catch (t: Throwable) { Log.e(TAG, "queued action threw", t) }
+        if (!flushed.compareAndSet(false, true)) {
+            isInitialized = true // ensure the flag is set even for the second (no-op) caller
+            return
         }
-        if (n > 0) Log.i("AdsDebug", "[init] Flushed $n queued ad-load(s)")
+        val drain = Runnable {
+            isInitialized = true
+            val n = pending.size
+            while (true) {
+                val r = pending.poll() ?: break
+                try { r.run() } catch (t: Throwable) { Log.e(TAG, "queued action threw", t) }
+            }
+            if (n > 0) Log.i("AdsDebug", "[init] Flushed $n queued ad-load(s)")
+        }
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+            drain.run()
+        } else {
+            warnHandler.post(drain)
+        }
     }
 
     private fun readAppIdFromManifest(context: Context): String {

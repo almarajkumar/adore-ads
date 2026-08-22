@@ -254,7 +254,28 @@ afterEvaluate {
                 //   while impressions arrive per ad on their own units — so a carousel's other
                 //   units showed impressions with zero shows (0%% show rate) and its first unit
                 //   collected shows it never served.
-                version = '1.0.58'
+                // 1.0.59 — interstitial pre-show hold. A caller that shows a "loading ad" dialog
+                //   used to cover the LOAD with it; now the load stays silent and onAdLoaded fires
+                //   the instant an ad is in hand (every path: fresh, cache, salvage, default pool),
+                //   after which the ad is held interstitialPreShowDelayMs (per-request overload, or
+                //   RC ad_interstitial_preshow_delay_ms) before show() — so the dialog is a short
+                //   deliberate beat over a ready ad, not a spinner over the wait. Default 0 (off).
+                // 1.0.60 — cold-start ad blackout fix. Every queued ad load waited for the FULL
+                //   MobileAds.initialize completion callback, which fires only once the slowest
+                //   mediation adapter resolves — and Vungle/Liftoff, bundled with no server-side
+                //   App ID, TIMED_OUT at its 30s ceiling on every cold start, so NO ad (splash
+                //   native included) could load for ~31s. MobileAdsInitializer now flushes the
+                //   queue on a 5s core-ready fallback (the Google core adapter reports READY in
+                //   ~1s); lagging adapters simply join later auctions. markReadyAndFlush is now
+                //   single-shot + main-thread. Also bumps Vungle 7.7.4.2 -> 7.7.7.0. NOTE: the
+                //   Vungle 30s timeout itself only clears once Liftoff is configured in the AdMob
+                //   mediation dashboard (App ID + placement); until then the flush keeps it from
+                //   blocking other ads.
+                // 1.0.61 — refresh mediation adapters to their current builds: applovin 13.6.4.0,
+                //   inmobi 11.4.0.0, ironsource 9.5.0.0, facebook 6.22.0.0 (+ Meta SDK 6.22.0),
+                //   mintegral 17.1.71.0, pangle 8.2.0.4.0, unity(-ads) 4.19.0 / 4.19.0.1,
+                //   vungle 7.7.7.0. Existing partners only — no new adapters added.
+                version = '1.0.61'
 
                 pom {
                     name = 'Adore Ads Next-Gen'
@@ -314,14 +335,14 @@ dependencies {
     // inherit it and need no extra build config. ads-mobile-sdk's bundled copies
     // remain the single source of truth.
     // ---------------------------------------------------------------
-    api('com.google.ads.mediation:applovin:13.6.3.0')        { exclude group: 'com.google.android.gms', module: 'play-services-ads-api' }
-    api('com.google.ads.mediation:inmobi:11.3.0.1')          { exclude group: 'com.google.android.gms', module: 'play-services-ads-api' }
-    api('com.google.ads.mediation:ironsource:9.4.3.0')       { exclude group: 'com.google.android.gms', module: 'play-services-ads-api' }
-    api('com.google.ads.mediation:vungle:7.7.4.2')           { exclude group: 'com.google.android.gms', module: 'play-services-ads-api' } // Liftoff Monetize
-    api('com.google.ads.mediation:facebook:6.21.0.3')        { exclude group: 'com.google.android.gms', module: 'play-services-ads-api' } // Meta Audience Network
-    api('com.google.ads.mediation:mintegral:17.1.61.0')      { exclude group: 'com.google.android.gms', module: 'play-services-ads-api' }
-    api('com.google.ads.mediation:pangle:8.1.0.3.1')         { exclude group: 'com.google.android.gms', module: 'play-services-ads-api' }
-    api('com.unity3d.ads:unity-ads:4.18.1')                  { exclude group: 'com.google.android.gms', module: 'play-services-ads-api' }
-    api('com.google.ads.mediation:unity:4.18.1.0')           { exclude group: 'com.google.android.gms', module: 'play-services-ads-api' }
-    api('com.facebook.android:audience-network-sdk:6.21.0')  { exclude group: 'com.google.android.gms', module: 'play-services-ads-api' } // pulled by :facebook adapter
+    api('com.google.ads.mediation:applovin:13.6.4.0')        { exclude group: 'com.google.android.gms', module: 'play-services-ads-api' }
+    api('com.google.ads.mediation:inmobi:11.4.0.0')          { exclude group: 'com.google.android.gms', module: 'play-services-ads-api' }
+    api('com.google.ads.mediation:ironsource:9.5.0.0')       { exclude group: 'com.google.android.gms', module: 'play-services-ads-api' }
+    api('com.google.ads.mediation:vungle:7.7.7.0')           { exclude group: 'com.google.android.gms', module: 'play-services-ads-api' } // Liftoff Monetize
+    api('com.google.ads.mediation:facebook:6.22.0.0')        { exclude group: 'com.google.android.gms', module: 'play-services-ads-api' } // Meta Audience Network
+    api('com.google.ads.mediation:mintegral:17.1.71.0')      { exclude group: 'com.google.android.gms', module: 'play-services-ads-api' }
+    api('com.google.ads.mediation:pangle:8.2.0.4.0')         { exclude group: 'com.google.android.gms', module: 'play-services-ads-api' }
+    api('com.unity3d.ads:unity-ads:4.19.0')                  { exclude group: 'com.google.android.gms', module: 'play-services-ads-api' }
+    api('com.google.ads.mediation:unity:4.19.0.1')           { exclude group: 'com.google.android.gms', module: 'play-services-ads-api' }
+    api('com.facebook.android:audience-network-sdk:6.22.0')  { exclude group: 'com.google.android.gms', module: 'play-services-ads-api' } // pulled by :facebook adapter
 }

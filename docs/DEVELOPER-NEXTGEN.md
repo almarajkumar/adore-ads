@@ -60,14 +60,17 @@ before forwarding.
 |---|---|
 | `AdoreAds.kt` | Singleton facade. `init(Application, AdoreAdsConfig)` → spins up MobileAds + manager population. Exposes `interstitialAds() / bannerAds() / nativeAds() / rewardAds() / appOpenAds() / mediation()`. |
 | `AdCallback.java` | Java callback class with empty defaults. |
-| `nextgen/core/MobileAdsInitializer.kt` | Kotlin singleton. Runs `MobileAds.initialize(...)` on `Dispatchers.IO`. Idempotent. |
-| `nextgen/core/MediationInitializer.kt` | Vungle/MBridge/Unity/InMobi/ironSource consent + Meta init. |
-| `nextgen/manager/InterstitialAdManager.kt` | Load-and-show with waterfall, per-placement cooldown bypass, post-show cooldown stamp persisted in SharedPreferences. |
-| `nextgen/manager/BannerAdManager.kt` | `loadAndShowBannerAd`, lifecycle bind for AdView destroy, default + per-placement size. |
-| `nextgen/manager/NativeAdManager.kt` | `load` / `loadAndShow`. Defers asset binding to a `NativeAdBinder` provided by the app. |
-| `nextgen/manager/RewardAdManager.kt` | Waterfall load + show with `OnUserEarnedRewardListener`. |
-| `nextgen/manager/AppOpenAdManager.kt` | `Application.ActivityLifecycleCallbacks` + `ProcessLifecycleOwner` integration. Tracks the current activity, shows on `onStart`. |
-| `nextgen/wrapper/Ap*.kt` | Thin wrappers around next-gen `InterstitialAd`, `AdView`, `NativeAd`, `RewardItem`, `AppOpenAd`, `LoadAdError`/`FullScreenContentError`. Keeps the consumer surface free of next-gen package imports. |
+| `core/MobileAdsInitializer.kt` | Kotlin singleton. Runs `MobileAds.initialize(...)` on `Dispatchers.IO`. Idempotent. Queues ad loads until the SDK is ready and drains them via a single-shot main-thread flush — with a 5s core-ready fallback so a slow/broken mediation adapter can't block the queue (see *Why the bounded core-ready flush?*). |
+| `core/MediationInitializer.kt` | Vungle/MBridge/Unity/InMobi/ironSource consent + Meta init. |
+| `manager/InterstitialAdManager.kt` | Load-and-show with waterfall, per-placement cooldown bypass, post-show cooldown stamp persisted in SharedPreferences, and an optional pre-show hold (`interstitialPreShowDelayMs`) that fires `onAdLoaded` the moment an ad is in hand and holds it briefly before `show()`. |
+| `manager/BannerAdManager.kt` | `loadAndShowBannerAd`, lifecycle bind for AdView destroy, default + per-placement size. |
+| `manager/NativeAdManager.kt` | `load` / `loadAndShow` / `showCarousel`. Defers asset binding to a `NativeAdBinder` provided by the app. |
+| `manager/NativeAdCarouselAdapter.kt` | RecyclerView adapter backing native-ad carousel modes. |
+| `manager/RewardAdManager.kt` | Waterfall load + show with `OnUserEarnedRewardListener`. |
+| `manager/AdPreloadManager.kt` | Preload pool — caches loaded interstitial/reward/native ad references with a TTL under AdMob's ~60 min expiry, so a show can serve from hand instead of a fresh round-trip. |
+| `manager/DefaultAdPool.kt` | Default-pool fallback ported from the legacy module — a shared pool an ad load falls back to when a placement has no fill. |
+| `core/AppOpenAdManager.kt` | `Application.ActivityLifecycleCallbacks` + `ProcessLifecycleOwner` integration. Tracks the current activity, shows on `onStart`. |
+| `wrapper/Ap*.kt` | Thin wrappers around next-gen `InterstitialAd`, `AdView`, `NativeAd`, `RewardItem`, `AppOpenAd`, `LoadAdError`/`FullScreenContentError`. Keeps the consumer surface free of next-gen package imports. |
 
 ---
 
@@ -112,6 +115,25 @@ The next-gen `MobileAds.initialize(...)` is documented as needing to run
 off the main thread. We use a `SupervisorJob + Dispatchers.IO` scope so a
 crash in the SDK init doesn't take down anything else.
 
+### Why the bounded core-ready flush?
+
+`MobileAds.initialize`'s completion callback fires only once **every**
+mediation adapter has resolved. A broken or unconfigured adapter (observed:
+Liftoff/Vungle bundled with no server-side App ID) times out at its own 30s
+ceiling, holding the aggregate callback — and therefore every queued ad load —
+hostage for the full ~31s. That produced a cold-start ad blackout where nothing,
+splash native included, could load.
+
+Ad loads only need the **core** SDK, which reports `READY` in ~1s. So
+`MobileAdsInitializer` posts a `INIT_FLUSH_TIMEOUT_MS` (5s) fallback: if the
+completion callback hasn't fired by then, it flushes the pending queue anyway and
+lets ads load; lagging adapters simply sit out the early auctions and join later
+ones when they report in. `markReadyAndFlush()` is single-shot (an `AtomicBoolean`
+guard) and always drains on the main thread — whichever trigger fires first (the
+5s fallback or the real completion callback) wins, the other is a no-op. Every
+queued action is exception-guarded, so an over-eager flush can never crash; worst
+case a single early load no-fills and is retried on the next request.
+
 ---
 
 ## How the facade routes
@@ -145,11 +167,11 @@ All managers follow this shape. The differences:
 
 ## Adding a new ad format (next-gen)
 
-1. **Wrapper** in `nextgen/wrapper/`:
+1. **Wrapper** in `wrapper/`:
    ```kotlin
    class ApFooAd internal constructor(internal val delegate: FooAd)
    ```
-2. **Manager** in `nextgen/manager/` — `object FooAdManager` with at least:
+2. **Manager** in `manager/` — `object FooAdManager` with at least:
    - `populateFromConfig(AdoreAdsConfig)` — read placements, store internally
    - `addPlacement / removePlacement / hasPlacement`
    - `loadAndShowByPlacement(activity, key, AdFinished)` (or analogous)
@@ -167,7 +189,7 @@ the next-gen request builders are format-specific.
 
 ## Adding a new mediation network's consent
 
-In [`MediationInitializer.kt`](../ads-nextgen/src/main/java/com/adoreapps/ai/ads/nextgen/core/MediationInitializer.kt),
+In [`MediationInitializer.kt`](../ads-nextgen/src/main/java/com/adoreapps/ai/ads/core/MediationInitializer.kt),
 the `applyConsent(...)` function dispatches to a per-network block wrapped
 in `runCatching` so a single network's failure doesn't break the others:
 
@@ -225,12 +247,8 @@ facade or wrapper types change in a non-additive way.
 | Gap | Where |
 |---|---|
 | Native ad **auto-refresh** | `NativeAdManager.setAutoRefreshEnabled(true)` stores the flag and logs a warning; no scheduling yet. Port the legacy module's `Handler.postDelayed` reload loop. |
-| Native ad **carousel** | `NativeAdManager.showCarousel(...)` is missing; `showWithAutoRefresh` falls back to single load. |
-| Native ad **default-pool fallback** | The legacy `DefaultAdPool` isn't ported. |
-| Interstitial / reward **preload pool** | Each call does a fresh round-trip. Adding a preload pool means caching loaded ad references with TTL ≤ 55 min (AdMob expires at ~60 min). |
 | Banner **collapsible anchor** | The next-gen `setGoogleExtrasBundle({"collapsible": ...})` extras *are* applied per Google's documented API, but `ads-mobile-sdk:1.0.1`'s serving stack returns a flat banner regardless — verified against the legacy `:ads` module on the same device / ad unit, where collapsible MREC creatives return reliably. There's no client-side workaround that doesn't re-introduce duplicate-class conflicts (the legacy `AdView` / `AdRequest` / `AdMobAdapter` we'd need live in `play-services-ads-api`, which we exclude because **72** classes overlap with `ads-mobile-sdk`'s bundled copies — `AdSize`, `MobileAds`, `RequestConfiguration`, etc.). Apps that need collapsible behaviour today should keep those placements on the legacy `:ads` module. |
 | Banner **pause / resume** | `pauseAll`/`resumeAll` are no-ops — the next-gen `AdView` doesn't expose pause/resume. `destroyAll` works. |
-| **`onAdPaid` revenue plumbing** | `AdEventCallback.onAdPaid(AdValue)` exists in the next-gen SDK; managers need to override it and convert `AdValue` → `AdImpressionEvent.Builder().setValueMicros(adValue.valueMicros).setCurrencyCode(adValue.currencyCode)...build()`, then call `AdAnalytics.sink().onAdPaid(...)`. |
 | **Test device IDs** for production ad units | `setUseTestAdIds(true)` swaps to AdMob's static test units (works without device registration). The legacy `RequestConfiguration.setTestDeviceIds(...)` flow isn't ported — apps that want to test their *own* ad units with a "Test Ad" badge need to add this. |
 | Reward **convenience methods** | The legacy module has app-specific helpers like `loadAndShowWatermarkRewardAd`. These weren't ported — apps drive their own logic. |
 | **Phase 2: refactor `:ads` to consume `:ads-core`** | The legacy module currently has its own copies of `AdoreAdsConfig` / `PlacementConfig` / etc. Once `:ads-core` is stable, refactor `:ads` to depend on it and delete the duplicates. Risky vs. the published `1.5.x` — needs its own release. |
