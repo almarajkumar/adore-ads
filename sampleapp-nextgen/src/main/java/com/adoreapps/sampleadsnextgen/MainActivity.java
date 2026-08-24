@@ -18,12 +18,14 @@ import com.adoreapps.ai.ads.wrapper.ApAdError;
 import com.adoreapps.ai.ads.wrapper.ApRewardItem;
 
 /**
- * Single-screen demo of all 5 next-gen ad formats:
+ * Single-screen demo of the next-gen ad formats:
  *  - Banner (loaded inline, lifecycle-bound)
  *  - Native (loaded inline via the registered SampleNativeAdBinder)
+ *  - Native carousel (auto-sliding ViewPager2 of several native ads)
  *  - Interstitial (button)
  *  - Reward (button)
  *  - App Open (auto-shows on resume — see SampleApp.onCreate)
+ *  - Preload pool (warms NATIVE_FULLSCREEN ahead of the button tap)
  */
 public class MainActivity extends AppCompatActivity {
 
@@ -36,6 +38,7 @@ public class MainActivity extends AppCompatActivity {
 
         FrameLayout bannerContainer = findViewById(R.id.banner_container);
         FrameLayout nativeContainer = findViewById(R.id.native_container);
+        FrameLayout carouselContainer = findViewById(R.id.carousel_container);
         Button btnInterstitial = findViewById(R.id.btn_interstitial);
         Button btnReward = findViewById(R.id.btn_reward);
         Button btnFullScreen = findViewById(R.id.btn_fullscreen_native);
@@ -56,6 +59,23 @@ public class MainActivity extends AppCompatActivity {
                 /* layoutId */    R.layout.native_ad,
                 /* placement */   "NATIVE_HOME"
         );
+
+        // ---------- Native carousel ----------
+        // Configured as a carousel in SampleApp (setCarousel(true)); showCarousel loads
+        // every unit in parallel and auto-slides through them inside a ViewPager2.
+        AdoreAds.getInstance().nativeAds().showCarousel(
+                /* activity */       this,
+                /* container */      carouselContainer,
+                /* layoutId */       R.layout.native_ad,
+                /* placement */      "NATIVE_CAROUSEL",
+                /* tag */            "MainActivity_Carousel",
+                /* lifecycleOwner */ this
+        );
+
+        // ---------- Preload (waterfall pool) ----------
+        // Warm the full-screen native placement so the button below shows instantly.
+        AdoreAds.getInstance().nativeAds()
+                .preloadMultiple(this, java.util.Collections.singletonList("NATIVE_FULLSCREEN"));
 
         // ---------- Interstitial ----------
         btnInterstitial.setOnClickListener(v ->

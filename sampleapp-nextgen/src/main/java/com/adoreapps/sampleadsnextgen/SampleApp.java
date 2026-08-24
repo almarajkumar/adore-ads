@@ -54,6 +54,22 @@ public class SampleApp extends Application {
                 .addNativePlacement("NATIVE_HOME", new PlacementConfig(
                         Collections.singletonList(AdConstants.TEST_NATIVE_AD_ID), true))
 
+                // Native carousel — loads several units in parallel and shows them in a
+                // ViewPager2 that auto-slides. Enable with setCarousel(true); the SDK renders
+                // the carousel automatically when nativeAds().showCarousel(...) is called.
+                .addNativePlacement("NATIVE_CAROUSEL", new PlacementConfig.Builder()
+                        .setAdUnitIds(Arrays.asList(
+                                AdConstants.TEST_NATIVE_AD_ID,
+                                AdConstants.TEST_NATIVE_AD_ID,
+                                AdConstants.TEST_NATIVE_AD_ID))
+                        .setEnabled(true)
+                        .setCarousel(true)
+                        .setCarouselCircular(true)
+                        .setCarouselSlideIntervalSeconds(4)
+                        .setCarouselMaxAds(3)
+                        .setCarouselPreload(true)
+                        .build())
+
                 // Native used by the full-screen native ad activity.
                 .addNativePlacement("NATIVE_FULLSCREEN", new PlacementConfig(
                         Collections.singletonList(AdConstants.TEST_NATIVE_AD_ID), true))
