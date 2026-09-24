@@ -1,0 +1,183 @@
+plugins {
+    id 'com.android.library'
+    id 'org.jetbrains.kotlin.android'
+    id 'org.jetbrains.kotlin.plugin.serialization'
+    id 'maven-publish'
+}
+
+// Vendored Google Professional-Services "AutoAds" (auto_ads_for_apps), adapted for the adore-ads
+// stack: Next-Gen GMA (ads-mobile-sdk 1.4.0), Compose stripped (NavigationTracker removed — the
+// app is Views/Fragments), published as com.adoreapps.ai:auto-ads. Package left as
+// com.gtech.sellside.autoads so upstream diffs stay clean.
+android {
+    namespace 'com.gtech.sellside.autoads'
+    compileSdk 36
+
+    defaultConfig {
+        minSdk 24
+        buildConfigField "String", "VERSION_NAME", "\"1.0.0\""
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        consumerProguardFiles "consumer-rules.pro"
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_11
+        targetCompatibility JavaVersion.VERSION_11
+    }
+    kotlinOptions {
+        jvmTarget = '11'
+    }
+    lint {
+        abortOnError false
+    }
+    publishing {
+        singleVariant('release') {}
+    }
+}
+
+// Next-Gen only — never let the legacy GMA classes in (mirrors ads-nextgen / the app).
+configurations.configureEach {
+    exclude group: 'com.google.android.gms', module: 'play-services-ads'
+    exclude group: 'com.google.android.gms', module: 'play-services-ads-lite'
+}
+
+dependencies {
+    api 'com.google.android.libraries.ads.mobile.sdk:ads-mobile-sdk:1.4.0'
+
+    implementation 'androidx.core:core-ktx:1.17.0'
+    implementation 'androidx.appcompat:appcompat:1.7.1'
+    implementation 'com.google.android.material:material:1.13.0'
+    implementation 'androidx.navigation:navigation-runtime-ktx:2.9.6'
+    implementation 'androidx.navigation:navigation-fragment-ktx:2.9.6'
+    implementation 'androidx.lifecycle:lifecycle-process:2.10.0'
+    implementation 'com.google.firebase:firebase-config:23.0.1'
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.10.2'
+    implementation 'org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.0'
+}
+
+publishing {
+    publications {
+        release(MavenPublication) {
+            afterEvaluate {
+                from components.findByName("release")
+            }
+            groupId = 'com.adoreapps.ai'
+            artifactId = 'auto-ads'
+            // 1.0.2 — (superseded) reuseHostSdkInit skipped MobileAds.initialize entirely; that could
+            //   start the preloader before the host's async GMA init finished, leaving the buffer empty.
+            // 1.0.3 — AutoAds always calls MobileAds.initialize (idempotent) so preloading starts only
+            //   once the SDK is READY, with setNativeValidatorDisabled() to keep the on-screen native ad
+            //   validator overlay off, plus a 3s safety-net that completes the init gate if the Next-Gen
+            //   SDK doesn't re-invoke the completion listener (host already initialized it). Fixes both
+            //   the validator overlay and interstitials never showing.
+            // 1.0.4 — time_between_ads no longer blocks the FIRST ad of a session: AdStateManager
+            //   reports an infinite timeSinceLastAd until an ad has actually shown (was seeded to
+            //   app-start, imposing a full cooldown before the first impression). Cooldown pacing
+            //   still applies normally between ads.
+            // 1.0.5 — fix the `isAnyAdShowing` phantom-flag leak that permanently blocked ALL ads with
+            //   "Another ad is already on screen": (a) DispatchingCallback now releases the reserved
+            //   showing-slot on onAdNotAvailable/onAdNotAllowed (was only released on dismiss/failed),
+            //   and (b) onScreenTransition self-heals a stuck flag on the next new in-app screen, so a
+            //   missed onAdDismissed from a mediation adapter can't wedge shows for the whole session.
+            // 1.0.6 — preloader never filled (every show = "empty preload buffer"): the blind 3s init
+            //   safety-net started InterstitialAdPreloader BEFORE the host's (slow, mediation-heavy)
+            //   GMA init finished, so start() was rejected and never retried. Now gate preloading on
+            //   MobileAds.isInitialized (poll every 250ms, 60s backstop) instead of a fixed timeout.
+            //   Added AutoAdsPreload logs: preloader start (+ boolean result), onAdPreloaded /
+            //   onAdFailedToPreload (code+msg), and config-applied handler set.
+            // 1.0.7 — add setAutoShowInterstitialOnScreenTransition(enabled): when false, screen
+            //   transitions no longer auto-show an interstitial (screen counting still runs). Lets a
+            //   host that drives its own interstitial placements avoid a second, unrequested ad on
+            //   plain navigation (e.g. two ads after closing a paywall).
+            // 1.0.8 — add notifyExternalInterstitialShown(): record an interstitial shown by an external
+            //   ad system against AutoAds' pacing (time_between_ads / ads_shown) so an auto-on-transition
+            //   ad won't stack on top of it. Robust cross-system dedup across the multiple transitions a
+            //   single complex navigation can fire (replaces a fragile one-shot skip).
+            // 1.0.9 — add AdGate (host gate) + AutoAds.setAdGate(gate): evaluated at show time before
+            //   EVERY show (explicit, auto-on-transition, app-open), so returning false suppresses all
+            //   AutoAds ads. Lets the host apply premium/consent gating that AutoAds otherwise bypasses.
+            // 1.0.10 — configurable preload buffer size: AdFormatConfig gains optional buffer_size
+            //   (InterstitialAdConfig/AppOpenAdConfig/RewardedAdConfig). Factory applies per-format
+            //   defaults when unset (interstitial 2, app-open 1, rewarded 1); PreloadConfiguration is
+            //   built with the size. Previously always the SDK default (null).
+            // 1.0.11 — add setTransitionExcludedActivities(names): suppress AUTO-on-transition
+            //   interstitials on given Activity class names (transient processing/loading screens that
+            //   fire their own mandatory ad), preventing a stacked double and ads on loaders. Screen
+            //   counting still runs; explicit + app-open unaffected.
+            // 1.0.12 — rename to setAdExcludedActivities(names) and also gate APP-OPEN (onAppStart) on
+            //   the same set — so returning to a processing screen mid-generation won't pop an app-open
+            //   that the screen's own mandatory ad then stacks on. Screen counting still runs.
+            // 1.0.13 — don't show an auto-transition INTERSTITIAL on app foreground: a foreground fires
+            //   both onAppStart (app-open) and onScreenTransition; within 2s of onAppStart the
+            //   transition interstitial is suppressed, so app resume shows an app-open (or nothing),
+            //   never an interstitial.
+            // 1.0.14 — add setCountFragmentTransitions(enabled): when false, fragment starts (bottom-tab
+            //   / ViewPager switches) are NOT counted as screen transitions, so a tab switch won't
+            //   trigger an auto-on-transition interstitial (only activity navigations do).
+            // 1.0.15 — (a) recordAdShow now also stamps the pacing clock (not just recordAdDismissal),
+            //   so a MISSED dismissal callback can't leave time_between_ads stale and let a 2nd ad fire
+            //   ~0.5s later; (b) add setInterstitialTransitionExcludedActivities(names) — suppresses the
+            //   auto-transition interstitial when ENTERING or LEAVING those activities (tracks the
+            //   previous activity), WITHOUT gating app-open (for billing/paywall screens).
+            // 1.0.16 — activity-exclusion matching now accepts EITHER a fully-qualified class name or a
+            //   bare simple name (matchesExcluded), so a host/RC can list just "BillingActivity".
+            // 1.0.17 — (superseded by 1.0.18) first cut of the third-party-network back-to-back fix used
+            //   a class-name list of mediation ad activities in AppEventMonitor. Brittle: networks rename
+            //   activities and every new network needs another entry. Replaced by the event-driven 1.0.18.
+            // 1.0.18 — fix "two interstitials back-to-back" when a mediated ad fills via a THIRD-PARTY
+            //   network (Meta/AppLovin/ironSource/Unity/Vungle/InMobi/etc.). Such an ad renders in that
+            //   network's OWN activity, not the GMA AdActivity, so onScreenTransition fired for it and
+            //   the old self-heal cleared isAnyAdShowing WHILE the first ad was still on screen, then
+            //   auto-showed a second interstitial on top. Fix is EVENT-DRIVEN, not class-name-driven:
+            //   isAnyAdShowing is set by the SDK's onAdShown and cleared by onAdDismissed, so while it
+            //   is set, any transition is the ad's own activity (whatever the network) — onScreenTransition
+            //   now returns early instead of self-healing/showing. The missed-dismissal wedge is guarded
+            //   by TIME alone (adShowingStuckTimeoutMs = 90s, longer than any ad stays up): only a flag
+            //   set implausibly long with no dismissal is cleared. No network class-name list to
+            //   maintain — new mediation networks work automatically.
+            // 1.0.19 — companion to the host's missed-dismissal watchdog. Some mediation adapters
+            //   (observed with InMobi) show the interstitial and dismiss it but NEVER fire
+            //   onAdDismissedFullScreenContent, so AutoAds' onAdDismissed never reaches the host's
+            //   per-show callback → the navigation continuation never runs (app stuck on the current
+            //   screen after the ad closes) AND isAnyAdShowing stays set until the 90s wedge, blocking
+            //   ads in between. Added AutoAds.notifyFullScreenAdClosed(format) → AdSystem.forceClearAdShowing:
+            //   the host detects the real close via the ad activity's pause→resume cycle (AutoAdsBridge
+            //   reuses AdsInterstitial.SafetyWatchdog) and calls this to release the showing-slot at once
+            //   and stamp the dismissal for pacing. Idempotent; no-op when nothing is showing.
+            // 1.0.20 — add setAppOpenExcludedActivities(names): suppress ONLY the app-open ad (checked
+            //   in AdSystem.onAppStart) on the given activities, while STILL allowing the
+            //   auto-on-transition interstitial there. The mirror of
+            //   setInterstitialTransitionExcludedActivities (interstitial-only). Fills the gap where
+            //   setAdExcludedActivities blocked BOTH — now a host can disable app-open on a screen
+            //   without also losing its navigation interstitial. New AdSystem.appOpenExcludedActivities
+            //   set; onAppStart now skips app-open when the activity matches adExcludedActivities OR
+            //   appOpenExcludedActivities. onScreenTransition unchanged (interstitials unaffected).
+            version = '1.0.20'
+            pom {
+                name = 'Adore AutoAds'
+                description = 'Vendored Google AutoAds rules/preloading engine on GMA Next-Gen, published for the adore-ads stack.'
+            }
+        }
+    }
+    repositories {
+        maven {
+            name = "GitHubPackages"
+            url = uri("https://maven.pkg.github.com/${findProperty('gpr.owner') ?: System.getenv('GITHUB_OWNER') ?: 'almarajkumar'}/adore-ads")
+            credentials {
+                username = findProperty("gpr.user") ?: System.getenv("GITHUB_USERNAME")
+                password = findProperty("gpr.key") ?: System.getenv("GITHUB_TOKEN")
+            }
+        }
+    }
+}

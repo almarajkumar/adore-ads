@@ -54,6 +54,12 @@ public class PlacementConfig {
     // Seconds between full carousel reloads when carouselAutoRefreshEnabled is on.
     private int carouselRefreshIntervalSeconds = 60;
     private boolean smartRefresh = false;
+
+    // Per-placement "Sponsored" label override. null = NOT specified for this placement, so the
+    // app-wide default (Remote Config native_ad_label) is used. Non-null forces show/hide here.
+    // sponsoredLabelText null -> use the default text.
+    private Boolean sponsoredLabelShow = null;
+    private String sponsoredLabelText = null;
     // v1.0.16 — when true, the placement consumes the shared global
     // InterstitialAdPreloader queue (one ad unit, app-wide). When false,
     // the placement does an on-demand waterfall over its own adUnitIds.
@@ -147,6 +153,9 @@ public class PlacementConfig {
     public boolean isCarouselPreload() { return carouselPreload; }
     public int getCarouselRefreshIntervalSeconds() { return carouselRefreshIntervalSeconds; }
     public boolean isSmartRefresh() { return smartRefresh; }
+    /** null = not specified for this placement (use app-wide default). */
+    public Boolean getSponsoredLabelShow() { return sponsoredLabelShow; }
+    public String getSponsoredLabelText() { return sponsoredLabelText; }
     public boolean isPreloadEnabled() { return preloadEnabled; }
     public CollapsibleAnchor getCollapsibleAnchor() { return collapsibleAnchor; }
     public String getRemoteEnabledKey() { return remoteEnabledKey; }
@@ -177,6 +186,8 @@ public class PlacementConfig {
     public void setCarouselPreload(boolean enabled) { this.carouselPreload = enabled; }
     public void setCarouselRefreshIntervalSeconds(int seconds) { this.carouselRefreshIntervalSeconds = Math.max(10, seconds); }
     public void setSmartRefresh(boolean enabled) { this.smartRefresh = enabled; }
+    public void setSponsoredLabelShow(Boolean show) { this.sponsoredLabelShow = show; }
+    public void setSponsoredLabelText(String text) { this.sponsoredLabelText = text; }
     public void setPreloadEnabled(boolean enabled) { this.preloadEnabled = enabled; }
     public void setCollapsibleAnchor(CollapsibleAnchor anchor) {
         this.collapsibleAnchor = anchor != null ? anchor : CollapsibleAnchor.NONE;

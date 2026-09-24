@@ -68,6 +68,7 @@ class AdoreAds private constructor() {
     fun nativeAds(): NativeAdManager = NativeAdManager
     fun rewardAds(): RewardAdManager = RewardAdManager
     fun appOpenAds(): AppOpenAdManager = AppOpenAdManager
+    fun pipAds(): com.adoreapps.ai.ads.manager.PipAdManager = com.adoreapps.ai.ads.manager.PipAdManager
 
     /** Global house-ad fallback pool (default native/interstitial/reward). */
     fun defaultPool(): com.adoreapps.ai.ads.manager.DefaultAdPool = com.adoreapps.ai.ads.manager.DefaultAdPool
@@ -368,6 +369,19 @@ class AdoreAds private constructor() {
         if (obj.has("smart_refresh")) {
             target.setSmartRefresh(obj.optBoolean("smart_refresh", target.isSmartRefresh))
         }
+        // Per-placement "Sponsored" label override. Same shape as the global RC native_ad_label:
+        //   "sponsored_label": { "show": true|false, "label": "Sponsored" }
+        // Also accepts a bare boolean: "sponsored_label": true. Absent -> app-wide default stands.
+        if (obj.has("sponsored_label")) {
+            val slObj = obj.optJSONObject("sponsored_label")
+            if (slObj != null) {
+                if (slObj.has("show")) target.sponsoredLabelShow = slObj.optBoolean("show", false)
+                val t = slObj.optString("label", "")
+                if (t.isNotBlank()) target.sponsoredLabelText = t
+            } else {
+                target.sponsoredLabelShow = obj.optBoolean("sponsored_label", false)
+            }
+        }
         if (obj.has("collapsible_anchor")) {
             val raw = obj.optString("collapsible_anchor", "")
             if (raw.isNotEmpty()) {
@@ -517,6 +531,10 @@ class AdoreAds private constructor() {
             if (config.appOpenAdIds.isNotEmpty()) {
                 AppOpenAdManager.init(application, config.appOpenAdIds)
             }
+
+            // Picture-in-Picture: register lifecycle callbacks so APPLICATION-scoped ads can be
+            // shown/hidden per activity. The app supplies the placement via pipAds().configure().
+            com.adoreapps.ai.ads.manager.PipAdManager.init(application)
 
             // --- Preloading ---
             if (config.isPreloadingEnabled) {

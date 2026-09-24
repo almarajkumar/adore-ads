@@ -275,7 +275,32 @@ afterEvaluate {
                 //   inmobi 11.4.0.0, ironsource 9.5.0.0, facebook 6.22.0.0 (+ Meta SDK 6.22.0),
                 //   mintegral 17.1.71.0, pangle 8.2.0.4.0, unity(-ads) 4.19.0 / 4.19.0.1,
                 //   vungle 7.7.7.0. Existing partners only — no new adapters added.
-                version = '1.0.61'
+                // 1.0.62 — carousel: PIN the Sponsored label above the pager so it no longer
+                //   scrolls with the ad pages. adore_native_carousel.xml wraps the ViewPager2 in
+                //   a vertical LinearLayout with a pinned TextView (@id/ad_carousel_sponsored_label);
+                //   NativeAdBinder gains a default-noop bindCarouselSponsoredLabel(label) the app
+                //   overrides to style it; the adapter hides each page's own sponsored label
+                //   (looked up by name, app-agnostic) so the label appears exactly once.
+                // 1.0.63 — (a) placement-level Sponsored-label control: PlacementConfig gains
+                //   sponsoredLabelShow/Text, parsed from a placement's "sponsored_label":
+                //   {"show":bool,"label":str} (or bare bool); the SDK now OWNS the label show/hide
+                //   + text for both inline and carousel natives, resolving the placement override
+                //   else the app-wide default pushed via NativeAdManager.setDefaultSponsoredLabel
+                //   (the app feeds it the RC native_ad_label value). (b) Carousel now reads as ONE
+                //   card: the container paints a single rounded card (colour resolved from the
+                //   app's AdBackgroundCardColor attr) and each page is made transparent, so the
+                //   pinned label + scrolling ad no longer look like two stacked blocks.
+                // 1.0.64 — pull ads-core 1.0.22 (adds PlacementConfig.getSponsoredLabelShow used by
+                //   1.0.63). 1.0.63's POM still pinned ads-core 1.0.21, so the placement-label
+                //   resolver hit NoSuchMethodError at runtime; this republishes with the right POM.
+                // 1.0.65 — carousel: UN-PIN the Sponsored label (reverts 1.0.62/1.0.63 pinning +
+                //   one-card container). The label lives inside each page again, like inline ads, so
+                //   the SDK-drawn AdChoices badge stays at the card's top-right corner instead of
+                //   sitting below a pinned label. The adapter applies the resolved per-placement
+                //   show/hide + text per page. (bindCarouselSponsoredLabel is now unused.)
+                // 1.0.66 — Picture-in-Picture ad format: PipAdManager + ApPictureInPictureAd,
+                //   SCREEN/APPLICATION scope with per-activity show/hide lists. Needs ads-mobile-sdk 1.4.0.
+                version = '1.0.66'
 
                 pom {
                     name = 'Adore Ads Next-Gen'
@@ -305,8 +330,8 @@ dependencies {
     api 'androidx.viewpager2:viewpager2:1.1.0'
     api 'androidx.recyclerview:recyclerview:1.4.0'
 
-    // GMA Next-Gen SDK
-    api 'com.google.android.libraries.ads.mobile.sdk:ads-mobile-sdk:1.3.1'
+    // GMA Next-Gen SDK — 1.4.0 adds the Picture-in-Picture ad format (PictureInPictureAd).
+    api 'com.google.android.libraries.ads.mobile.sdk:ads-mobile-sdk:1.4.0'
 
     // Coroutines — next-gen SDK init must run on a background thread.
     api 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.1'

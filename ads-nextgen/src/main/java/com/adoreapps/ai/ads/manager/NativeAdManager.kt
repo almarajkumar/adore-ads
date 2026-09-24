@@ -107,6 +107,15 @@ object NativeAdManager {
     interface NativeAdBinder {
         /** Bind `nativeAd` to `inflatedAdView` (the view from the layout). */
         fun bind(nativeAd: NativeAd, inflatedAdView: View)
+
+        /**
+         * STYLE the carousel's PINNED "Sponsored" label (shown once above the pager, so it
+         * doesn't scroll with the ad pages). Style only — do NOT set text or visibility here;
+         * the SDK owns the show/hide + text decision (per-placement override, else the app-wide
+         * default) and calls this only when the label should be shown. Default no-op. Apps should
+         * mirror whatever styling their per-page sponsored label uses so the two look identical.
+         */
+        fun bindCarouselSponsoredLabel(label: android.widget.TextView) {}
     }
 
     @Volatile private var binder: NativeAdBinder? = null
@@ -300,6 +309,47 @@ object NativeAdManager {
     @JvmStatic
     fun setBinder(binder: NativeAdBinder?) {
         this.binder = binder
+    }
+
+    // App-wide "Sponsored" label default — the app pushes the Remote Config native_ad_label value
+    // here. A placement whose own config specifies sponsored_label overrides this; otherwise this
+    // default decides. Both the inline and the carousel label paths resolve through it.
+    @Volatile private var defaultSponsoredLabelShow: Boolean = false
+    @Volatile private var defaultSponsoredLabelText: String? = null
+
+    @JvmStatic
+    fun setDefaultSponsoredLabel(show: Boolean, text: String?) {
+        defaultSponsoredLabelShow = show
+        if (!text.isNullOrBlank()) defaultSponsoredLabelText = text
+    }
+
+    /** Effective (show, text) for a placement: its own override if set, else the app-wide default. */
+    private fun resolveSponsoredLabel(placementKey: String?): Pair<Boolean, String?> {
+        val pc = placementKey?.let { placements[it] }
+        val show = pc?.sponsoredLabelShow ?: defaultSponsoredLabelShow
+        val text = pc?.sponsoredLabelText ?: defaultSponsoredLabelText
+        return show to text
+    }
+
+    /**
+     * Apply the resolved sponsored-label decision to an INLINE native's label (which the app
+     * layout styles in XML). Looked up by name so it stays app-agnostic — a no-op when the layout
+     * has no such view.
+     */
+    private fun applyInlineSponsoredLabel(inflated: View, placementKey: String?) {
+        runCatching {
+            val id = inflated.resources.getIdentifier(
+                "native_ad_sponsored_label", "id", inflated.context.packageName)
+            if (id == 0) return
+            val lbl = inflated.findViewById<android.widget.TextView?>(id) ?: return
+            val (show, text) = resolveSponsoredLabel(placementKey)
+            if (show) {
+                if (!text.isNullOrEmpty()) lbl.text = text
+                lbl.visibility = View.VISIBLE
+            } else {
+                lbl.visibility = View.GONE
+            }
+        }
     }
 
     /**
@@ -645,7 +695,7 @@ object NativeAdManager {
 
                 override fun onNativeAds(nativeAd: ApAdNative) {
                     mainHandler.post {
-                        renderInto(activity, nativeAd, container, layoutId)
+                        renderInto(activity, nativeAd, container, layoutId, placementKey)
                         hideShimmer(shimmer)
                     }
                     externalCallback?.onNativeAds(nativeAd)
@@ -794,7 +844,7 @@ object NativeAdManager {
             load(activity, placementKey, object : AdCallback() {
                 override fun onNativeAds(nativeAd: ApAdNative) {
                     mainHandler.post {
-                        renderInto(activity, nativeAd, container, layoutId)
+                        renderInto(activity, nativeAd, container, layoutId, placementKey)
                         hideShimmer(shimmer)
                         showCallback?.onAdShown()
                     }
@@ -1247,6 +1297,11 @@ object NativeAdManager {
             .inflate(R.layout.adore_native_carousel, container, false)
         val pager = pagerView.findViewById<ViewPager2>(R.id.ad_carousel_pager)
         val adapter = NativeAdCarouselAdapter(adLayoutId, binder)
+        // Sponsored label lives inside each page (not pinned), so keep the AdChoices badge at the
+        // card corner. Resolve the show/hide + text once for the placement and hand it to the
+        // adapter, which applies it per page (the label itself is styled by the page's XML).
+        val (slShow, slText) = resolveSponsoredLabel(placementKey)
+        adapter.setSponsoredLabel(slShow, slText)
         adapter.setCircular(placement.isCarouselCircular)
         pager.adapter = adapter
         adapter.setAds(ads)
@@ -1799,6 +1854,7 @@ object NativeAdManager {
         ad: ApAdNative,
         container: FrameLayout,
         @LayoutRes layoutId: Int,
+        placementKey: String? = null,
     ) {
         val newNativeAd = ad.getNativeAd()
         // Destroy the previously rendered native for this container before replacing it, so its
@@ -1834,6 +1890,9 @@ object NativeAdManager {
             Log.w(TAG, "No NativeAdBinder registered — view inflated but assets not bound. " +
                 "Call NativeAdManager.setBinder(...) to wire app-side binding.")
         }
+        // Sponsored label: SDK owns the show/hide + text decision (per-placement override, else the
+        // app-wide default) so it is consistent everywhere. XML supplies the styling.
+        applyInlineSponsoredLabel(inflated, placementKey)
         (inflated.parent as? ViewGroup)?.removeView(inflated)
         container.removeAllViews()
         container.visibility = View.VISIBLE

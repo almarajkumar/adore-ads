@@ -24,6 +24,14 @@ class NativeAdCarouselAdapter(
 
     private val ads = ArrayList<NativeAd>()
     private var circular = true
+    private var labelShow = false
+    private var labelText: String? = null
+
+    /** The resolved Sponsored-label decision for this placement, applied to every page. */
+    fun setSponsoredLabel(show: Boolean, text: String?) {
+        labelShow = show
+        labelText = text
+    }
 
     companion object {
         private const val VIRTUAL_COUNT = 1_000_000
@@ -88,6 +96,24 @@ class NativeAdCarouselAdapter(
             binder?.bind(ad, inflated)
         } catch (t: Throwable) {
             // Never let a binder error crash the carousel.
+        }
+        // Apply the resolved Sponsored-label decision to this page's own label (styled by the
+        // page XML). Looked up by name to stay app-agnostic: a no-op when the layout has no such
+        // view. Kept inside the page — not pinned — so the AdChoices badge stays at the card corner.
+        runCatching {
+            val id = inflated.resources.getIdentifier(
+                "native_ad_sponsored_label", "id", inflated.context.packageName)
+            if (id != 0) {
+                val lbl = inflated.findViewById<android.widget.TextView?>(id)
+                if (lbl != null) {
+                    if (labelShow) {
+                        if (!labelText.isNullOrEmpty()) lbl.text = labelText
+                        lbl.visibility = View.VISIBLE
+                    } else {
+                        lbl.visibility = View.GONE
+                    }
+                }
+            }
         }
         container.addView(inflated)
     }

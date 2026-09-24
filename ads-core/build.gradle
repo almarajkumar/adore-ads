@@ -55,7 +55,11 @@ afterEvaluate {
                 // 1.0.21 — PlacementConfig: carousel_progressive, carousel_max_ads, carousel_preload,
                 //   carousel_refresh_interval_seconds. Support for caching a carousel set, pacing
                 //   one that lives on a short-dwell screen, and refreshing one that doesn't.
-                version = '1.0.21'
+                // 1.0.22 — PlacementConfig: sponsoredLabelShow (Boolean, nullable) + sponsoredLabelText.
+                //   Per-placement Sponsored-label override; null = fall back to the app-wide default.
+                // 1.0.23 — published in lockstep with ads-nextgen 1.0.66 (Picture-in-Picture support).
+                //   No API change here; version bumped to keep the POM pin consistent (publish coupling).
+                version = '1.0.23'
 
                 pom {
                     name = 'Adore Ads Core'

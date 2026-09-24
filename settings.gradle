@@ -22,5 +22,6 @@ rootProject.name = "adore-ads"
 include ':ads'
 include ':ads-core'
 include ':ads-nextgen'
+include ':auto-ads'
 include ':sampleapp'
 include ':sampleapp-nextgen'

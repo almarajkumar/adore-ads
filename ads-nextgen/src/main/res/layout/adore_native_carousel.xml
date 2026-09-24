@@ -1,9 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   Carousel root sizes to its current page. Combined with each adapter page being
-  MATCH_PARENT × WRAP_CONTENT, the visible carousel matches the inflated ad
-  layout's natural height — small/medium/large native ads all fit correctly.
-  Reverted from 320dp in v1.5.21.
+  MATCH_PARENT × WRAP_CONTENT, the visible carousel matches the inflated ad layout's
+  natural height — small/medium/large native ads all fit correctly.
+
+  The Sponsored label is NOT pinned here: it lives inside each page (like inline ads) so the
+  SDK-drawn AdChoices badge stays at the card's top-right corner. The adapter applies the
+  resolved show/hide + text per page.
 -->
 <androidx.viewpager2.widget.ViewPager2
     xmlns:android="http://schemas.android.com/apk/res/android"
