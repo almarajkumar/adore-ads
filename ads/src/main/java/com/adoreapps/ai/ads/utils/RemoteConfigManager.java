@@ -32,6 +32,8 @@ public class RemoteConfigManager {
         remoteConfig = FirebaseRemoteConfig.getInstance();
         FirebaseRemoteConfigSettings configSettings = new FirebaseRemoteConfigSettings.Builder()
                 .setMinimumFetchIntervalInSeconds(0)
+                // Bound the fetch so a slow network can't delay the first ad/RC read indefinitely.
+                .setFetchTimeoutInSeconds(8)
                 .build();
         remoteConfig.setConfigSettingsAsync(configSettings);
     }

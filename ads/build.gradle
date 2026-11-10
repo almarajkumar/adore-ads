@@ -45,7 +45,7 @@ afterEvaluate {
                 from components.findByName("release")
                 groupId = 'com.adoreapps.ai'
                 artifactId = 'ads'
-                version = '1.5.47'
+                version = '1.5.48'
 
                 pom {
                     name = 'Adore Ads'

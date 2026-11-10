@@ -224,6 +224,13 @@ public class FirebaseAnalyticsEvents {
 
         { FirebaseAnalytics __fa = firebaseSafe(); if (__fa != null) __fa.logEvent("paid_ad_impression_value", params); }
         { FirebaseAnalytics __fa = firebaseSafe(); if (__fa != null) __fa.logEvent("paid_ad_impression", params); }
+        // GA4/Google Ads standard ad-revenue event (value + currency + ad_platform/source/format),
+        // which Ads reads for ad_impression value — the custom events above aren't the standard one.
+        { FirebaseAnalytics __fa = firebaseSafe(); if (__fa != null) {
+            Bundle ga = new Bundle(params);
+            ga.putString(FirebaseAnalytics.Param.AD_UNIT_NAME, adUnitId);
+            __fa.logEvent(FirebaseAnalytics.Event.AD_IMPRESSION, ga);
+        } }
 
         Bundle fbParams = new Bundle();
         fbParams.putString(AppEventsConstants.EVENT_PARAM_CURRENCY, currency);

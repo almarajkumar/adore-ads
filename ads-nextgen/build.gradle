@@ -300,7 +300,7 @@ afterEvaluate {
                 //   show/hide + text per page. (bindCarouselSponsoredLabel is now unused.)
                 // 1.0.66 — Picture-in-Picture ad format: PipAdManager + ApPictureInPictureAd,
                 //   SCREEN/APPLICATION scope with per-activity show/hide lists. Needs ads-mobile-sdk 1.4.0.
-                version = '1.0.66'
+                version = '1.0.67'
 
                 pom {
                     name = 'Adore Ads Next-Gen'
