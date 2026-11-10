@@ -163,7 +163,9 @@ publishing {
             //   without also losing its navigation interstitial. New AdSystem.appOpenExcludedActivities
             //   set; onAppStart now skips app-open when the activity matches adExcludedActivities OR
             //   appOpenExcludedActivities. onScreenTransition unchanged (interstitials unaffected).
-            version = '1.0.20'
+            // 1.0.21: persist the ads_shown counter (daily reset) so an ads_shown cap survives
+            //   process death — previously in-memory only, which made the cap effectively unbounded.
+            version = '1.0.21'
             pom {
                 name = 'Adore AutoAds'
                 description = 'Vendored Google AutoAds rules/preloading engine on GMA Next-Gen, published for the adore-ads stack.'
