@@ -2,6 +2,7 @@ package com.gtech.sellside.autoads
 
 import android.app.Activity
 import android.app.Application
+import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.util.Log
 import androidx.lifecycle.ProcessLifecycleOwner
@@ -14,6 +15,7 @@ import com.google.firebase.FirebaseApp
 import com.gtech.sellside.autoads.AutoAds.Companion.initialize
 import com.gtech.sellside.autoads.internal.AdStateManager
 import com.gtech.sellside.autoads.internal.AdSystemFactory
+import com.gtech.sellside.autoads.internal.DailyAdsShownStore
 import com.gtech.sellside.autoads.internal.AppEventMonitor
 import com.gtech.sellside.autoads.internal.DefaultAdSystemFactory
 import kotlinx.coroutines.CompletableDeferred
@@ -45,6 +47,7 @@ fun interface AdGate {
  * with its features, such as manually showing an ad with [showInterstitialAd].
  */
 class AutoAds private constructor(
+  private val appContext: Context,
   private val adConfigProvider: AdConfigProvider,
   private val appEventMonitor: AppEventMonitor,
   private val adSystemFactory: AdSystemFactory,
@@ -151,6 +154,7 @@ class AutoAds private constructor(
           val appEventMonitor = AppEventMonitor(application, appLifecycle)
           INSTANCE =
             AutoAds(
+              application.applicationContext,
               adConfigProvider,
               appEventMonitor,
               adSystemFactory,
@@ -262,7 +266,9 @@ class AutoAds private constructor(
   private val TAG = "AutoAds"
 
 
-  private val adStateManagers = AdFormat.entries.associateWith { AdStateManager() }
+  private val adStateManagers = AdFormat.entries.associateWith {
+    AdStateManager(persistence = DailyAdsShownStore(appContext, it.name))
+  }
 
   private var adSystem = adSystemFactory.createDefault(appEventMonitor, adStateManagers)
 

@@ -13,6 +13,7 @@ import java.util.concurrent.atomic.AtomicReference
  */
 internal class AdStateManager(
   private val getElapsedRealTime: () -> Long = SystemClock::elapsedRealtime,
+  private val persistence: AdsShownPersistence? = null,
 ) {
 
   /**
@@ -97,7 +98,7 @@ internal class AdStateManager(
 
   private val totalOpportunities = AtomicInteger(0)
 
-  private val adsShown = AtomicInteger(0)
+  private val adsShown = AtomicInteger(persistence?.load() ?: 0)
   private val totalRewardsGranted = AtomicInteger(0)
   private val totalRewardValue = AtomicInteger(0)
 
@@ -148,6 +149,7 @@ internal class AdStateManager(
    */
   fun recordAdShow() {
     adsShown.andIncrement
+    persistence?.save(adsShown.get())
     hasEverShownAd.set(true)
     // Stamp the pacing clock on SHOW as well as on dismissal. Normally recordAdDismissal updates it
     // to the (later) close time, so time_between_ads still measures from dismissal. But if the
