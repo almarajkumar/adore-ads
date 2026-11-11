@@ -30,6 +30,7 @@ import com.google.android.libraries.ads.mobile.sdk.banner.BannerAd
 import com.google.android.libraries.ads.mobile.sdk.banner.BannerAdEventCallback
 import com.google.android.libraries.ads.mobile.sdk.banner.BannerAdRefreshCallback
 import com.google.android.libraries.ads.mobile.sdk.banner.BannerAdRequest
+import com.google.android.ads.googlebannerrefresh.BannerRefreshView
 import com.google.android.libraries.ads.mobile.sdk.common.AdLoadCallback
 import com.google.android.libraries.ads.mobile.sdk.common.AdValue
 import com.google.android.libraries.ads.mobile.sdk.common.FullScreenContentError
@@ -61,6 +62,9 @@ object BannerAdManager {
 
     /** Active AdView per container — used for pause/resume/destroy and lifecycle binds. */
     private val activeViews: MutableMap<FrameLayout, AdView> = mutableMapOf()
+
+    /** Container -> smart-refresh view, for placements with smart_refresh=true. */
+    private val activeRefreshViews: MutableMap<FrameLayout, BannerRefreshView> = mutableMapOf()
 
     @Volatile var defaultBannerSize: BannerSize = BannerSize.ADAPTIVE_LARGE
 
@@ -191,6 +195,11 @@ object BannerAdManager {
             placement.adUnitIds.distinct()
         }
         val adSize = mapToAdSize(activity, size ?: getBannerSize(placementKey))
+        // smart_refresh placements use the buffered BannerRefreshView (per-ad-source refresh).
+        if (placement.isSmartRefresh) {
+            showSmartRefreshBanner(activity, placementKey, container, ids.first(), adSize, null)
+            return
+        }
         val collapsible = placement.collapsibleAnchor.value() // "top", "bottom", or null
         if (collapsible != null) {
             Log.w(
@@ -239,6 +248,10 @@ object BannerAdManager {
         }
         val ids = if (useTestAdIds) listOf(AdConstants.TEST_BANNER_AD_ID) else placement.adUnitIds.distinct()
         val adSize = mapToAdSize(activity, size)
+        if (placement.isSmartRefresh) {
+            showSmartRefreshBanner(activity, placementKey, container, ids.first(), adSize, callback)
+            return
+        }
         val collapsible = placement.collapsibleAnchor.value()
         loadWaterfall(activity, ids, 0, placementKey, container, adSize, collapsible, callback)
     }
@@ -418,9 +431,55 @@ object BannerAdManager {
      * call [loadAndShowBannerAd] separately. This helper just hooks teardown.
      */
     @JvmStatic
+    /**
+     * smart_refresh banner: a buffered [BannerRefreshView] that preloads ads and swaps them in
+     * on a per-ad-source timer (driven by [smartRefreshConfig] / the ad_banner_refresh_config RC).
+     */
+    private fun showSmartRefreshBanner(
+        activity: Activity,
+        placementKey: String,
+        container: FrameLayout,
+        adUnitId: String,
+        adSize: AdSize,
+        callback: com.adoreapps.ai.ads.AdCallback?,
+    ) {
+        // Replace whatever the container holds (a prior AdView or refresh view).
+        activeViews.remove(container)?.let { runCatching { it.destroy() } }
+        activeRefreshViews.remove(container)?.let { runCatching { it.destroy() } }
+        container.removeAllViews()
+
+        val view = BannerRefreshView(activity)
+        view.adUnitId = adUnitId
+        view.setAdSize(adSize)
+        smartRefreshConfig?.let { view.setConfiguration(it) }
+        if (callback != null) {
+            view.onFirstDisplay = { mainHandler.post { callback.onAdLoaded() } }
+        }
+        container.addView(
+            view,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+            ),
+        )
+        container.visibility = View.VISIBLE
+        activeRefreshViews[container] = view
+        view.load()
+        Log.i(TAG, "smart-refresh banner started for '$placementKey' ($adUnitId)")
+    }
+
     fun bindLifecycle(owner: LifecycleOwner, placementKey: String, container: FrameLayout) {
         owner.lifecycle.addObserver(object : DefaultLifecycleObserver {
+            override fun onPause(owner: LifecycleOwner) {
+                activeRefreshViews[container]?.pause()
+            }
+
+            override fun onResume(owner: LifecycleOwner) {
+                activeRefreshViews[container]?.resume()
+            }
+
             override fun onDestroy(owner: LifecycleOwner) {
+                activeRefreshViews.remove(container)?.let { runCatching { it.destroy() } }
                 activeViews.remove(container)?.let { adView ->
                     (adView.parent as? ViewGroup)?.removeView(adView)
                     runCatching { adView.destroy() }
@@ -451,6 +510,8 @@ object BannerAdManager {
                 .onFailure { Log.w(TAG, "AdView.destroy failed", it) }
         }
         activeViews.clear()
+        activeRefreshViews.values.forEach { runCatching { it.destroy() } }
+        activeRefreshViews.clear()
     }
 
     private fun mapToAdSize(activity: Activity, size: BannerSize): AdSize {

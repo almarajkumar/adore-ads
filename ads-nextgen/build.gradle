@@ -302,7 +302,10 @@ afterEvaluate {
                 //   SCREEN/APPLICATION scope with per-activity show/hide lists. Needs ads-mobile-sdk 1.4.0.
                 // 1.0.68 — ads-mobile-sdk 1.4.0 -> 1.6.0; mediation adapters upgraded; next-gen
                 //   BannerRefreshView (buffered, per-ad-source refresh) added.
-                version = '1.0.68'
+                // 1.0.69 — BannerAdManager routes smart_refresh=true banner placements to
+                //   BannerRefreshView (buffered, per-ad-source refresh) instead of the
+                //   auto-refreshing AdView; pause/resume/destroy wired via bindLifecycle.
+                version = '1.0.69'
 
                 pom {
                     name = 'Adore Ads Next-Gen'

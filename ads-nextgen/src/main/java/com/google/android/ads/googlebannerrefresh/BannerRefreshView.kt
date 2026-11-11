@@ -56,7 +56,11 @@ constructor(
     private var started = false
     private var paused = false
     private var destroyed = false
+    private var firstDisplayed = false
     private var backoffSeconds = INITIAL_BACKOFF_SECONDS
+
+    /** Invoked once, when the first ad is displayed (e.g. to hide a shimmer placeholder). */
+    var onFirstDisplay: (() -> Unit)? = null
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var refreshJob: Job? = null
@@ -166,6 +170,10 @@ constructor(
         }.onFailure { Log.w(TAG, "display failed", it) }
         current = next
         previous?.let { old -> runCatching { old.destroy() } }
+        if (!firstDisplayed) {
+            firstDisplayed = true
+            runCatching { onFirstDisplay?.invoke() }
+        }
         fillBuffer()
         scheduleNextRefresh(next)
     }
