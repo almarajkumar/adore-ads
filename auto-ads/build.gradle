@@ -53,7 +53,7 @@ configurations.configureEach {
 }
 
 dependencies {
-    api 'com.google.android.libraries.ads.mobile.sdk:ads-mobile-sdk:1.4.0'
+    api 'com.google.android.libraries.ads.mobile.sdk:ads-mobile-sdk:1.6.0'
 
     implementation 'androidx.core:core-ktx:1.17.0'
     implementation 'androidx.appcompat:appcompat:1.7.1'
@@ -165,7 +165,8 @@ publishing {
             //   appOpenExcludedActivities. onScreenTransition unchanged (interstitials unaffected).
             // 1.0.21: persist the ads_shown counter (daily reset) so an ads_shown cap survives
             //   process death — previously in-memory only, which made the cap effectively unbounded.
-            version = '1.0.21'
+            // 1.0.22: ads-mobile-sdk 1.4.0 -> 1.6.0.
+            version = '1.0.22'
             pom {
                 name = 'Adore AutoAds'
                 description = 'Vendored Google AutoAds rules/preloading engine on GMA Next-Gen, published for the adore-ads stack.'
