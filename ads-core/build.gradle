@@ -59,7 +59,10 @@ afterEvaluate {
                 //   Per-placement Sponsored-label override; null = fall back to the app-wide default.
                 // 1.0.23 — published in lockstep with ads-nextgen 1.0.66 (Picture-in-Picture support).
                 //   No API change here; version bumped to keep the POM pin consistent (publish coupling).
-                version = '1.0.23'
+                // 1.0.24 — FullScreenAdCoordinator: one shared record of the full-screen ad on screen
+                //   across adore-ads and AutoAds (no stacking; quiet period after an ad closes).
+                //   Used by ads-nextgen 1.0.70 and auto-ads 1.0.23.
+                version = '1.0.24'
 
                 pom {
                     name = 'Adore Ads Core'

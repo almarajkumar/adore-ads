@@ -54,6 +54,8 @@ configurations.configureEach {
 
 dependencies {
     api 'com.google.android.libraries.ads.mobile.sdk:ads-mobile-sdk:1.6.0'
+    // Shared full-screen ad state with adore-ads (FullScreenAdCoordinator).
+    api project(':ads-core')
 
     implementation 'androidx.core:core-ktx:1.17.0'
     implementation 'androidx.appcompat:appcompat:1.7.1'
@@ -166,7 +168,10 @@ publishing {
             // 1.0.21: persist the ads_shown counter (daily reset) so an ads_shown cap survives
             //   process death — previously in-memory only, which made the cap effectively unbounded.
             // 1.0.22: ads-mobile-sdk 1.4.0 -> 1.6.0.
-            version = '1.0.22'
+            // 1.0.23 — share the full-screen ad state with adore-ads (ads-core FullScreenAdCoordinator):
+            //   never show over another system's ad, ignore its ad screen as a transition, and treat
+            //   the first transition after any ad closes as the return from that ad (no ad).
+            version = '1.0.23'
             pom {
                 name = 'Adore AutoAds'
                 description = 'Vendored Google AutoAds rules/preloading engine on GMA Next-Gen, published for the adore-ads stack.'

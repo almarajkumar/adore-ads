@@ -829,12 +829,11 @@ object NativeAdManager {
             Log.d("AdsDebug", "[native] -> routing $placementKey to showCarousel (callback variant)")
             // Keep the shimmer up while the carousel loads; showCarousel hides it when done.
             showShimmer(shimmer)
+            // Report the carousel's real outcome (shown / nothing available), not "shown" up front.
+            if (showCallback != null) carouselShowCallbacks[tag] = showCallback
             runWhenViewable(container, lifecycleOwner) {
                 showCarousel(activity, container, layoutId, placementKey, tag, lifecycleOwner, shimmer)
             }
-            // Fire onAdShown best-effort once carousel population is in motion;
-            // showCarousel itself logs ad_show on success.
-            showCallback?.onAdShown()
             return
         }
         stopAutoRefresh(tag)
@@ -997,6 +996,26 @@ object NativeAdManager {
 
     private val carouselSessions = ConcurrentHashMap<String, CarouselSession>()
 
+    // Outcome callbacks for carousel placements shown through showWithAutoRefresh(…, NativeShowCallback):
+
+    // fired once, by tag, when the carousel really shows an ad (incl. the default house ad) or gives up.
+
+    private val carouselShowCallbacks = ConcurrentHashMap<String, NativeShowCallback>()
+
+
+    private fun carouselShown(tag: String) {
+
+        carouselShowCallbacks.remove(tag)?.let { cb -> mainHandler.post { cb.onAdShown() } }
+
+    }
+
+
+    private fun carouselUnavailable(tag: String) {
+
+        carouselShowCallbacks.remove(tag)?.let { cb -> mainHandler.post { cb.onAdNotAvailable() } }
+
+    }
+
     /**
      * Warm carousel sets, keyed by placement. Separate from [preloadCache] because that holds a
      * single ad per key; a carousel needs the whole set and must not disturb the single-ad
@@ -1040,12 +1059,14 @@ object NativeAdManager {
             FirebaseAnalyticsEvents.getInstance().logShowBlocked(ctx, placementKey, AdType.NATIVE, "premium")
             hideShimmer(shimmer)
             container.visibility = View.GONE
+            carouselUnavailable(tag)
             return
         }
         if (!ConsentManager.getInstance(activity).canRequestAds()) {
             FirebaseAnalyticsEvents.getInstance().logShowBlocked(ctx, placementKey, AdType.NATIVE, "no_consent")
             hideShimmer(shimmer)
             container.visibility = View.GONE
+            carouselUnavailable(tag)
             return
         }
         val placement = placements[placementKey]
@@ -1053,6 +1074,7 @@ object NativeAdManager {
             FirebaseAnalyticsEvents.getInstance().logShowBlocked(ctx, placementKey, AdType.NATIVE, "no_placement")
             hideShimmer(shimmer)
             container.visibility = View.GONE
+            carouselUnavailable(tag)
             return
         }
         stopCarousel(tag)
@@ -1149,6 +1171,7 @@ object NativeAdManager {
                         container.removeAllViews()
                         container.visibility = View.GONE
                         Log.w("AdsDebug", "[carousel] $placementKey progressive — page 1 failed; slot collapsed")
+                        carouselUnavailable(tag)
                     }
                 }
             },
@@ -1293,6 +1316,7 @@ object NativeAdManager {
         val ctx = activity.applicationContext
         stopCarousel(tag)   // tears down + destroys any previous carousel ads (e.g. the default)
         hideShimmer(shimmer)
+        carouselShown(tag)
         val pagerView = LayoutInflater.from(activity)
             .inflate(R.layout.adore_native_carousel, container, false)
         val pager = pagerView.findViewById<ViewPager2>(R.id.ad_carousel_pager)
@@ -1431,6 +1455,7 @@ object NativeAdManager {
                     if (carouselSessions[tag] == null) {
                         hideShimmer(shimmer)
                         container.visibility = View.GONE
+                        carouselUnavailable(tag)
                     }
                 }
             }

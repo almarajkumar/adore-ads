@@ -305,7 +305,15 @@ afterEvaluate {
                 // 1.0.69 — BannerAdManager routes smart_refresh=true banner placements to
                 //   BannerRefreshView (buffered, per-ad-source refresh) instead of the
                 //   auto-refreshing AdView; pause/resume/destroy wired via bindLifecycle.
-                version = '1.0.69'
+                // 1.0.70 — pull ads-core 1.0.24 (FullScreenAdCoordinator):
+                //   * interstitial / app-open / rewarded record themselves in the shared full-screen ad
+                //     state (marked before show(), so a late "shown" from a network can't fool AutoAds);
+                //     interstitial and app-open skip when another system's ad is on screen; app-open
+                //     also skips in the quiet period just after an ad closed.
+                //   * carousel placements shown via showWithAutoRefresh(…, NativeShowCallback) now report
+                //     the real outcome: onAdShown when the carousel shows an ad, onAdNotAvailable when
+                //     every attempt failed (was: onAdShown up front, never onAdNotAvailable).
+                version = '1.0.70'
 
                 pom {
                     name = 'Adore Ads Next-Gen'

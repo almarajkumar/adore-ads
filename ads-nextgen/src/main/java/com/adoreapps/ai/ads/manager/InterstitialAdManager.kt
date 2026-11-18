@@ -202,6 +202,15 @@ object InterstitialAdManager {
             proceed(adFinished, callback)
             return
         }
+        // Another ad system's full-screen ad (e.g. an AutoAds app-open) is on screen: never stack —
+        // proceed as if this one closed.
+        if (com.adoreapps.ai.ads.coordination.FullScreenAdCoordinator.isShowingOtherThan(com.adoreapps.ai.ads.coordination.FullScreenAdCoordinator.SOURCE_ADORE_INTERSTITIAL)) {
+            Log.d(TAG, "Another full-screen ad is on screen — skipping '$placementKey'")
+            FirebaseAnalyticsEvents.getInstance()
+                .logShowBlocked(activity, placementKey, AdType.INTERSTITIAL, "other_ad_showing")
+            proceed(adFinished, callback)
+            return
+        }
         val placement = placements[placementKey]
         if (placement == null || !placement.isEnabled || placement.adUnitIds.isEmpty()) {
             Log.w(TAG, "Placement '$placementKey' missing/disabled/empty")
@@ -407,6 +416,7 @@ object InterstitialAdManager {
             override fun onAdDismissedFullScreenContent() {
                 AdAnalytics.sink().onAdClosed(ctx, AdType.INTERSTITIAL, adUnitId)
                 FirebaseAnalyticsEvents.getInstance().logDismissed(ctx, placementKey, adUnitId, AdType.INTERSTITIAL)
+                com.adoreapps.ai.ads.coordination.FullScreenAdCoordinator.markClosed(com.adoreapps.ai.ads.coordination.FullScreenAdCoordinator.SOURCE_ADORE_INTERSTITIAL)
                 stampCooldown()
                 mainHandler.post {
                     callback?.onAdDismissedFullScreenContent()
@@ -418,6 +428,7 @@ object InterstitialAdManager {
 
             override fun onAdFailedToShowFullScreenContent(error: FullScreenContentError) {
                 // show() was called — the ad is spent and cannot be reshown, so do NOT salvage.
+                com.adoreapps.ai.ads.coordination.FullScreenAdCoordinator.cancelShowing(com.adoreapps.ai.ads.coordination.FullScreenAdCoordinator.SOURCE_ADORE_INTERSTITIAL)
                 AdAnalytics.sink().onAdShowFailed(
                     ctx, AdType.INTERSTITIAL, adUnitId, error.message ?: "show failed"
                 )
@@ -477,7 +488,7 @@ object InterstitialAdManager {
 
         val delay = preShowDelayMs.coerceAtLeast(0L)
         if (delay == 0L) {
-            ad.show(activity)
+            showCoordinated(activity, ad, placementKey, adFinished, callback)
             return
         }
         // Hold the ready ad briefly so the caller's beat is visible, then show. If the host went
@@ -492,9 +503,39 @@ object InterstitialAdManager {
                 callback?.onAdClosed()
                 callback?.onNextScreen()
             } else {
-                ad.show(activity)
+                showCoordinated(activity, ad, placementKey, adFinished, callback)
             }
         }, delay)
+    }
+
+    /**
+     * Show through the shared full-screen ad record: if another system's ad came up meanwhile, keep
+     * this one for later (salvage) and proceed; otherwise mark it as on screen BEFORE show(), so the
+     * other system sees it at once (some mediation networks report "shown" late, after their own ad
+     * screen opened — which AutoAds could otherwise take for a navigation).
+     */
+    private fun showCoordinated(
+        activity: Activity,
+        ad: InterstitialAd,
+        placementKey: String,
+        adFinished: AdFinished?,
+        callback: AdCallback?,
+    ) {
+        if (com.adoreapps.ai.ads.coordination.FullScreenAdCoordinator.isShowingOtherThan(com.adoreapps.ai.ads.coordination.FullScreenAdCoordinator.SOURCE_ADORE_INTERSTITIAL)) {
+            Log.d(TAG, "Another full-screen ad came up — keeping '$placementKey' for later")
+            SalvageCache.offer(ad)
+            FirebaseAnalyticsEvents.getInstance()
+                .logShowBlocked(activity, placementKey, AdType.INTERSTITIAL, "other_ad_showing")
+            proceed(adFinished, callback)
+            return
+        }
+        com.adoreapps.ai.ads.coordination.FullScreenAdCoordinator.markShowing(com.adoreapps.ai.ads.coordination.FullScreenAdCoordinator.SOURCE_ADORE_INTERSTITIAL)
+        try {
+            ad.show(activity)
+        } catch (t: Throwable) {
+            com.adoreapps.ai.ads.coordination.FullScreenAdCoordinator.cancelShowing(com.adoreapps.ai.ads.coordination.FullScreenAdCoordinator.SOURCE_ADORE_INTERSTITIAL)
+            throw t
+        }
     }
 
     /** Terminal: no ad shown, but proceed to the next screen (not a failure). */

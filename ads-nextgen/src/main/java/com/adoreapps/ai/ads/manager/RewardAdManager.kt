@@ -348,6 +348,7 @@ object RewardAdManager {
             override fun onAdDismissedFullScreenContent() {
                 AdAnalytics.sink().onAdClosed(ctx, AdType.REWARDED, adUnitId)
                 FirebaseAnalyticsEvents.getInstance().logDismissed(ctx, placementKey, adUnitId, AdType.REWARDED)
+                com.adoreapps.ai.ads.coordination.FullScreenAdCoordinator.markClosed(com.adoreapps.ai.ads.coordination.FullScreenAdCoordinator.SOURCE_ADORE_REWARDED)
                 mainHandler.post {
                     callback?.onAdDismissedFullScreenContent()
                     callback?.onAdClosed()
@@ -358,6 +359,7 @@ object RewardAdManager {
 
             override fun onAdFailedToShowFullScreenContent(error: FullScreenContentError) {
                 // show() was called — the ad is spent and cannot be reshown, so do NOT salvage.
+                com.adoreapps.ai.ads.coordination.FullScreenAdCoordinator.cancelShowing(com.adoreapps.ai.ads.coordination.FullScreenAdCoordinator.SOURCE_ADORE_REWARDED)
                 AdAnalytics.sink().onAdShowFailed(
                     ctx, AdType.REWARDED, adUnitId, error.message ?: "show failed"
                 )
@@ -423,6 +425,8 @@ object RewardAdManager {
             }
         }
 
+        // Recorded so no other system's ad stacks on it (rewarded ads are user-chosen: never skipped).
+        com.adoreapps.ai.ads.coordination.FullScreenAdCoordinator.markShowing(com.adoreapps.ai.ads.coordination.FullScreenAdCoordinator.SOURCE_ADORE_REWARDED)
         ad.show(
             activity,
             object : OnUserEarnedRewardListener {

@@ -103,10 +103,20 @@ internal class AdSystem(
    *  NEVER fire while a genuine ad is on screen; a truly wedged flag still self-recovers within it. */
   private val adShowingStuckTimeoutMs = 90_000L
 
-  /** Set the ad-showing flag and stamp when — the single place both are updated together. */
+  /** Set the ad-showing flag and stamp when — the single place both are updated together. Also
+   *  recorded in the shared [com.adoreapps.ai.ads.coordination.FullScreenAdCoordinator] so adore-ads never stacks its own ad on this one. */
   private fun markAdShowing() {
     adShowingSinceElapsedMs = SystemClock.elapsedRealtime()
     isAnyAdShowing.set(true)
+    com.adoreapps.ai.ads.coordination.FullScreenAdCoordinator.markShowing(com.adoreapps.ai.ads.coordination.FullScreenAdCoordinator.SOURCE_AUTO_ADS)
+  }
+
+  /** Release the ad-showing flag. [shown]: the ad really was on screen (it closed) — starts the shared
+   *  quiet period; false: a reservation that never showed (no fill / not allowed / failed). */
+  private fun clearAdShowing(shown: Boolean) {
+    isAnyAdShowing.set(false)
+    if (shown) com.adoreapps.ai.ads.coordination.FullScreenAdCoordinator.markClosed(com.adoreapps.ai.ads.coordination.FullScreenAdCoordinator.SOURCE_AUTO_ADS)
+    else com.adoreapps.ai.ads.coordination.FullScreenAdCoordinator.cancelShowing(com.adoreapps.ai.ads.coordination.FullScreenAdCoordinator.SOURCE_AUTO_ADS)
   }
 
   /**
@@ -161,6 +171,7 @@ internal class AdSystem(
       Log.w("AdSystem", "forceClearAdShowing($format): released showing-slot (host watchdog — " +
           "mediation adapter missed onAdDismissed)")
     }
+    com.adoreapps.ai.ads.coordination.FullScreenAdCoordinator.markClosed(com.adoreapps.ai.ads.coordination.FullScreenAdCoordinator.SOURCE_AUTO_ADS)
     adStateManagers[format]?.recordAdDismissal()
   }
 
@@ -301,6 +312,13 @@ internal class AdSystem(
       return
     }
 
+    // Another ad system's full-screen ad (e.g. an adore-ads interstitial) is on screen: never stack.
+    if (com.adoreapps.ai.ads.coordination.FullScreenAdCoordinator.isShowingOtherThan(com.adoreapps.ai.ads.coordination.FullScreenAdCoordinator.SOURCE_AUTO_ADS)) {
+      Log.d("AdSystem", "Ad not shown: another full-screen ad is on screen ($format)")
+      DispatchingCallback(format, localCallback).onAdNotAllowed(format, "OtherAdShowing", "Another full-screen ad is on screen")
+      return
+    }
+
     val handler = prepareOpportunity(format, ignoreRules, localCallback = localCallback)
 
     if (handler == null) {
@@ -336,7 +354,11 @@ internal class AdSystem(
     if (openCount > 0 && activity != null
         && !matchesExcluded(activity.javaClass.name, adExcludedActivities)
         && !matchesExcluded(activity.javaClass.name, appOpenExcludedActivities)) {
-      showAd(activity, AdFormat.APP_OPEN)
+      if (com.adoreapps.ai.ads.coordination.FullScreenAdCoordinator.inQuietPeriod()) {
+        Log.d("AdSystem", "App-open skipped: an ad just closed (quiet period)")
+      } else {
+        showAd(activity, AdFormat.APP_OPEN)
+      }
     }
   }
 
@@ -371,9 +393,22 @@ internal class AdSystem(
         // Genuine impression in progress — this transition is the ad itself. Leave the flag set.
         return
       }
-      isAnyAdShowing.set(false)
+      clearAdShowing(shown = true)
       Log.w("AdSystem", "isAnyAdShowing wedged for ${showingForMs}ms with no ad-dismissal — " +
           "clearing stuck showing-flag (missed dismissal callback)")
+    }
+
+    // Another system's full-screen ad is up: this transition is that ad's own screen (e.g. a
+    // mediation network's activity). Like our own ads above: don't count it, never show over it.
+    if (com.adoreapps.ai.ads.coordination.FullScreenAdCoordinator.isShowingOtherThan(com.adoreapps.ai.ads.coordination.FullScreenAdCoordinator.SOURCE_AUTO_ADS)) {
+      return
+    }
+
+    // Just after any full-screen ad closed: this is the RETURN from that ad (its screen closing
+    // brings the previous one back), not a navigation. Don't count it and don't show an ad.
+    if (com.adoreapps.ai.ads.coordination.FullScreenAdCoordinator.inQuietPeriod()) {
+      previousTransitionActivityClass = activity.javaClass.name
+      return
     }
 
     // Suppress the auto-transition interstitial when this transition is really an app FOREGROUND
@@ -484,7 +519,7 @@ internal class AdSystem(
 
     override fun onAdDismissed(format: AdFormat) {
       adStateManagers[format]?.recordAdDismissal()
-      isAnyAdShowing.set(false)
+      clearAdShowing(shown = true)
 
       local?.onAdDismissed(format)
       globalListeners.forEach { it.onAdDismissed(format) }
@@ -493,7 +528,7 @@ internal class AdSystem(
 
     override fun onAdFailedToShow(format: AdFormat, errorCode: Int, errorMessage: String) {
       if (didSetShowingFlag) {
-        isAnyAdShowing.set(false)
+        clearAdShowing(shown = false)
       }
 
       local?.onAdFailedToShow(format, errorCode, errorMessage)
@@ -526,7 +561,7 @@ internal class AdSystem(
       // drained between the check and the poll). Release the reservation, or it leaks and blocks
       // every future opportunity with "Another ad is already on screen".
       if (didSetShowingFlag) {
-        isAnyAdShowing.set(false)
+        clearAdShowing(shown = false)
       }
       local?.onAdNotAvailable(format)
       globalListeners.forEach { it.onAdNotAvailable(format) }
@@ -537,7 +572,7 @@ internal class AdSystem(
       // Same as above: if this callback owns the reservation, release it so a non-show terminal
       // can't leave the slot stuck.
       if (didSetShowingFlag) {
-        isAnyAdShowing.set(false)
+        clearAdShowing(shown = false)
       }
       local?.onAdNotAllowed(format, ruleLabel, reason)
       globalListeners.forEach { it.onAdNotAllowed(format, ruleLabel, reason) }

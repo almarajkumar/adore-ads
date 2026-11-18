@@ -187,6 +187,15 @@ object AppOpenAdManager : Application.ActivityLifecycleCallbacks, DefaultLifecyc
             return
         }
         if (showing) return
+        // Another full-screen ad is up, or one just closed (returning from it): no app-open now.
+        if (com.adoreapps.ai.ads.coordination.FullScreenAdCoordinator.isShowingOtherThan(com.adoreapps.ai.ads.coordination.FullScreenAdCoordinator.SOURCE_ADORE_APP_OPEN)) {
+            Log.d(TAG, "Another full-screen ad is on screen — skipping app-open")
+            return
+        }
+        if (com.adoreapps.ai.ads.coordination.FullScreenAdCoordinator.inQuietPeriod()) {
+            Log.d(TAG, "An ad just closed (quiet period) — skipping app-open")
+            return
+        }
         val app = application
         // Premium gate — paid users never see app-open ads.
         if (PurchaseManager.getInstance().isPurchased) {
@@ -249,6 +258,7 @@ object AppOpenAdManager : Application.ActivityLifecycleCallbacks, DefaultLifecyc
                 FirebaseAnalyticsEvents.getInstance()
                     .logDismissed(ctx, PLACEMENT_KEY, shownAdUnitId, AdType.APP_OPEN)
                 showing = false
+                com.adoreapps.ai.ads.coordination.FullScreenAdCoordinator.markClosed(com.adoreapps.ai.ads.coordination.FullScreenAdCoordinator.SOURCE_ADORE_APP_OPEN)
                 loadedAd = null
                 lastShownAtMs = System.currentTimeMillis()
                 mainHandler.post { fetchAd() }
@@ -263,6 +273,7 @@ object AppOpenAdManager : Application.ActivityLifecycleCallbacks, DefaultLifecyc
                     -1, "${error.code.name}: ${error.message ?: "show failed"}",
                 )
                 showing = false
+                com.adoreapps.ai.ads.coordination.FullScreenAdCoordinator.cancelShowing(com.adoreapps.ai.ads.coordination.FullScreenAdCoordinator.SOURCE_ADORE_APP_OPEN)
                 loadedAd = null
                 mainHandler.post { fetchAd() }
             }
@@ -303,9 +314,11 @@ object AppOpenAdManager : Application.ActivityLifecycleCallbacks, DefaultLifecyc
             }
         }
         try {
+            com.adoreapps.ai.ads.coordination.FullScreenAdCoordinator.markShowing(com.adoreapps.ai.ads.coordination.FullScreenAdCoordinator.SOURCE_ADORE_APP_OPEN)
             ad.delegate.show(activity)
         } catch (t: Throwable) {
             Log.e(TAG, "show() threw", t)
+            com.adoreapps.ai.ads.coordination.FullScreenAdCoordinator.cancelShowing(com.adoreapps.ai.ads.coordination.FullScreenAdCoordinator.SOURCE_ADORE_APP_OPEN)
             showing = false
             loadedAd = null
             fetchAd()
