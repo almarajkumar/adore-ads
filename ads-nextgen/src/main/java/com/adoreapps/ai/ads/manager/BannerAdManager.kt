@@ -455,6 +455,7 @@ object BannerAdManager {
         if (callback != null) {
             view.onFirstDisplay = { mainHandler.post { callback.onAdLoaded() } }
         }
+        view.listener = analyticsListener(activity.applicationContext, placementKey)
         container.addView(
             view,
             FrameLayout.LayoutParams(
@@ -467,6 +468,77 @@ object BannerAdManager {
         view.load()
         Log.i(TAG, "smart-refresh banner started for '$placementKey' ($adUnitId)")
     }
+
+    /**
+     * Reports a smart-refresh banner's funnel to the same sinks, with the same events, as the
+     * regular AdView path in [loadWaterfall]: request, load success / failure, impression
+     * (+ show), click and impression-level revenue — plus buffered ads destroyed unshown as
+     * wasted. Before 1.0.71 these banners reported nothing, so they were missing from the
+     * host app's placement telemetry and from Firebase ad revenue.
+     */
+    private fun analyticsListener(ctx: android.content.Context, placementKey: String) =
+        object : BannerRefreshView.Listener {
+            private val events get() = FirebaseAnalyticsEvents.getInstance()
+
+            override fun onAdRequested(adUnitId: String) {
+                AdAnalytics.sink().onAdRequest(ctx, AdType.BANNER, adUnitId)
+                events.logRequest(ctx, placementKey, adUnitId, AdType.BANNER)
+            }
+
+            override fun onAdLoaded(adUnitId: String, ad: BannerAd, latencyMs: Long) {
+                AdAnalytics.sink().onAdLoaded(ctx, AdType.BANNER, adUnitId)
+                events.logLoadSuccess(ctx, placementKey, adUnitId, AdType.BANNER, latencyMs)
+            }
+
+            override fun onAdFailedToLoad(adUnitId: String, error: LoadAdError, latencyMs: Long) {
+                events.logLoadFailed(
+                    ctx, placementKey, adUnitId, AdType.BANNER,
+                    -1, "${error.code.name}: ${error.message ?: "load failed"}", latencyMs,
+                )
+            }
+
+            override fun onAdImpression(adUnitId: String, ad: BannerAd) {
+                AdAnalytics.sink().onAdImpression(
+                    ctx,
+                    com.adoreapps.ai.ads.event.AdImpressionEvent.Builder()
+                        .setAdType(AdType.BANNER)
+                        .setAdUnitId(adUnitId)
+                        .build(),
+                )
+                events.logImpression(ctx, placementKey, adUnitId, AdType.BANNER)
+                events.logShow(ctx, placementKey, adUnitId, AdType.BANNER)
+            }
+
+            override fun onAdClicked(adUnitId: String, ad: BannerAd) {
+                AdAnalytics.sink().onAdClicked(ctx, AdType.BANNER, adUnitId)
+                events.logClick(ctx, placementKey, adUnitId, AdType.BANNER)
+            }
+
+            override fun onAdPaid(adUnitId: String, ad: BannerAd, value: AdValue) {
+                AdAnalytics.sink().onAdPaid(
+                    ctx,
+                    com.adoreapps.ai.ads.event.AdImpressionEvent.Builder()
+                        .setAdType(AdType.BANNER)
+                        .setAdUnitId(adUnitId)
+                        .setValueMicros(value.valueMicros)
+                        .setCurrencyCode(value.currencyCode)
+                        .setPrecision(value.precisionType.name)
+                        .build(),
+                )
+                events.logPaid(
+                    ctx, placementKey, adUnitId, AdType.BANNER,
+                    value.valueMicros, value.currencyCode, value.precisionType.name, null,
+                )
+            }
+
+            override fun onAdWasted(adUnitId: String, ad: BannerAd, reason: String) {
+                events.logWasted(
+                    ctx, placementKey, adUnitId, AdType.BANNER,
+                    if (reason == BannerRefreshView.WASTED_SCREEN_LEFT) FirebaseAnalyticsEvents.WastedReason.SCREEN_LEFT
+                    else reason,
+                )
+            }
+        }
 
     fun bindLifecycle(owner: LifecycleOwner, placementKey: String, container: FrameLayout) {
         owner.lifecycle.addObserver(object : DefaultLifecycleObserver {

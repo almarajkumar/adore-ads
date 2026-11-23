@@ -313,7 +313,11 @@ afterEvaluate {
                 //   * carousel placements shown via showWithAutoRefresh(…, NativeShowCallback) now report
                 //     the real outcome: onAdShown when the carousel shows an ad, onAdNotAvailable when
                 //     every attempt failed (was: onAdShown up front, never onAdNotAvailable).
-                version = '1.0.70'
+                // 1.0.71 — smart_refresh banners (BannerRefreshView) report the same analytics as the
+                //   AdView path: request, load success/failure, impression + show, click and
+                //   impression-level revenue (paid), plus buffered ads destroyed unshown as wasted
+                //   (screen_left). 1.0.69–1.0.70 reported nothing for these banners.
+                version = '1.0.71'
 
                 pom {
                     name = 'Adore Ads Next-Gen'

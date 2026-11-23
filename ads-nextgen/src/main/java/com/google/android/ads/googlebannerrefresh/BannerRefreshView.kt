@@ -10,8 +10,11 @@ import com.adoreapps.ai.ads.core.MobileAdsInitializer
 import com.google.android.libraries.ads.mobile.sdk.banner.AdSize
 import com.google.android.libraries.ads.mobile.sdk.banner.AdView
 import com.google.android.libraries.ads.mobile.sdk.banner.BannerAd
+import com.google.android.libraries.ads.mobile.sdk.banner.BannerAdEventCallback
 import com.google.android.libraries.ads.mobile.sdk.banner.BannerAdRequest
 import com.google.android.libraries.ads.mobile.sdk.common.AdLoadCallback
+import com.google.android.libraries.ads.mobile.sdk.common.AdValue
+import com.google.android.libraries.ads.mobile.sdk.common.FullScreenContentError
 import com.google.android.libraries.ads.mobile.sdk.common.LoadAdError
 import com.google.android.libraries.ads.mobile.sdk.common.ResponseInfo
 import kotlinx.coroutines.CoroutineScope
@@ -62,6 +65,37 @@ constructor(
     /** Invoked once, when the first ad is displayed (e.g. to hide a shimmer placeholder). */
     var onFirstDisplay: (() -> Unit)? = null
 
+    /**
+     * Ad lifecycle events for analytics — the same funnel the regular (AdView) banner path
+     * reports: request → loaded / failed → impression → click → paid, plus buffered ads that
+     * were thrown away without ever being shown. Without it a smart-refresh banner is invisible
+     * to every reporting sink (no request, impression or revenue events at all).
+     *
+     * Callbacks may arrive off the main thread (the SDK's ad event callbacks do); a listener
+     * that throws is caught and logged so it can never break ad delivery.
+     */
+    interface Listener {
+        fun onAdRequested(adUnitId: String) {}
+        fun onAdLoaded(adUnitId: String, ad: BannerAd, latencyMs: Long) {}
+        fun onAdFailedToLoad(adUnitId: String, error: LoadAdError, latencyMs: Long) {}
+        fun onAdImpression(adUnitId: String, ad: BannerAd) {}
+        fun onAdClicked(adUnitId: String, ad: BannerAd) {}
+        fun onAdPaid(adUnitId: String, ad: BannerAd, value: AdValue) {}
+        /** A loaded ad destroyed without being displayed; [reason] is [WASTED_SCREEN_LEFT]. */
+        fun onAdWasted(adUnitId: String, ad: BannerAd, reason: String) {}
+    }
+
+    var listener: Listener? = null
+
+    private inline fun report(block: Listener.() -> Unit) {
+        val l = listener ?: return
+        try {
+            l.block()
+        } catch (t: Throwable) {
+            Log.w(TAG, "listener threw", t)
+        }
+    }
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var refreshJob: Job? = null
 
@@ -110,13 +144,39 @@ constructor(
                 .setManualImpressionEnabled(true)
                 .build()
         MobileAdsInitializer.runWhenReady {
+            val loadStart = System.currentTimeMillis()
+            report { onAdRequested(unit) }
             BannerAd.load(
                 request,
                 object : AdLoadCallback<BannerAd> {
                     override fun onAdLoaded(ad: BannerAd) {
+                        val latency = System.currentTimeMillis() - loadStart
+                        report { onAdLoaded(unit, ad, latency) }
+                        // Impression / click / revenue for this ad — set at load, so they fire
+                        // whenever it is swapped in (manual impression) and clicked later.
+                        ad.adEventCallback = object : BannerAdEventCallback {
+                            override fun onAdImpression() {
+                                report { onAdImpression(unit, ad) }
+                            }
+
+                            override fun onAdClicked() {
+                                report { onAdClicked(unit, ad) }
+                            }
+
+                            override fun onAdPaid(adValue: AdValue) {
+                                report { onAdPaid(unit, ad, adValue) }
+                            }
+
+                            override fun onAdShowedFullScreenContent() {}
+
+                            override fun onAdDismissedFullScreenContent() {}
+
+                            override fun onAdFailedToShowFullScreenContent(error: FullScreenContentError) {}
+                        }
                         onMain {
                             inFlight--
                             if (destroyed) {
+                                report { onAdWasted(unit, ad, WASTED_SCREEN_LEFT) }
                                 runCatching { ad.destroy() }
                                 return@onMain
                             }
@@ -128,6 +188,8 @@ constructor(
                     }
 
                     override fun onAdFailedToLoad(error: LoadAdError) {
+                        val latency = System.currentTimeMillis() - loadStart
+                        report { onAdFailedToLoad(unit, error, latency) }
                         onMain {
                             inFlight--
                             if (destroyed) return@onMain
@@ -226,7 +288,12 @@ constructor(
         if (destroyed) return
         destroyed = true
         refreshJob?.cancel()
-        buffer.forEach { runCatching { it.destroy() } }
+        // Buffered ads that never made it on screen: report them as wasted, then release.
+        val unit = adUnitId.orEmpty()
+        buffer.forEach { ad ->
+            report { onAdWasted(unit, ad, WASTED_SCREEN_LEFT) }
+            runCatching { ad.destroy() }
+        }
         buffer.clear()
         current?.let { runCatching { it.destroy() } }
         current = null
@@ -254,8 +321,11 @@ constructor(
         return null
     }
 
-    private companion object {
-        const val TAG = "NGBannerRefresh"
+    companion object {
+        /** [Listener.onAdWasted] reason: the view was destroyed while the ad sat in the buffer. */
+        const val WASTED_SCREEN_LEFT = "screen_left"
+
+        private const val TAG = "NGBannerRefresh"
         const val INITIAL_BACKOFF_SECONDS = 2L
         const val MAX_BACKOFF_SECONDS = 60L
     }
