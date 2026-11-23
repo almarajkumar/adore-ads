@@ -62,7 +62,7 @@ afterEvaluate {
                 // 1.0.24 — FullScreenAdCoordinator: one shared record of the full-screen ad on screen
                 //   across adore-ads and AutoAds (no stacking; quiet period after an ad closes).
                 //   Used by ads-nextgen 1.0.70 and auto-ads 1.0.23.
-                version = '1.0.24'
+                version = '1.0.25'
 
                 pom {
                     name = 'Adore Ads Core'

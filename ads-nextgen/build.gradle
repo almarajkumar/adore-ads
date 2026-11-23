@@ -317,7 +317,10 @@ afterEvaluate {
                 //   AdView path: request, load success/failure, impression + show, click and
                 //   impression-level revenue (paid), plus buffered ads destroyed unshown as wasted
                 //   (screen_left). 1.0.69–1.0.70 reported nothing for these banners.
-                version = '1.0.71'
+                // 1.0.72 — pull ads-core 1.0.25 (RemoteAdUnit parses with one shared Gson + type:
+                //   startup applyRemoteConfig ANR in GsonTypes.resolveTypeVariable). Carousels on
+                //   low-memory phones (heap <= 256 MB) hold and load one ad, not 2–3 in parallel.
+                version = '1.0.72'
 
                 pom {
                     name = 'Adore Ads Next-Gen'

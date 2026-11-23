@@ -1687,11 +1687,20 @@ object NativeAdManager {
         }
     }
 
-    /** Unit ids for a carousel, honouring test mode and the `carousel_max_ads` cap. */
+    /**
+     * Low-memory phone (app heap limit 256 MB or less, even with largeHeap): carousels hold and
+     * load one ad instead of 2–3 in parallel. Out-of-memory crashes inside ad SDKs (response
+     * reads, Meta / Lottie bitmaps) cluster on these devices.
+     */
+    private val lowMemoryDevice: Boolean by lazy {
+        Runtime.getRuntime().maxMemory() <= 256L * 1024 * 1024
+    }
+
+    /** Unit ids for a carousel, honouring test mode, the `carousel_max_ads` cap and low memory. */
     private fun carouselUnitIds(placement: PlacementConfig): List<String> {
         val ids = if (useTestAdIds) listOf(AdConstants.TEST_NATIVE_AD_ID)
                   else placement.adUnitIds.distinct()
-        val cap = placement.carouselMaxAds
+        val cap = if (lowMemoryDevice) 1 else placement.carouselMaxAds
         return if (cap in 1 until ids.size) ids.take(cap) else ids
     }
 

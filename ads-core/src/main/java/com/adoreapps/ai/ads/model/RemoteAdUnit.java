@@ -57,12 +57,16 @@ public class RemoteAdUnit {
         }
     }
 
+    // Built once: applyRemoteConfig parses one list per placement on the main thread at
+    // startup, and a new Gson + TypeToken each time (reflection, type resolution) made that
+    // ~45x slower than it needs to be — an ANR in GsonTypes.resolveTypeVariable on slow phones.
+    private static final Gson GSON = new Gson();
+    private static final Type LIST_TYPE = new TypeToken<List<RemoteAdUnit>>() {}.getType();
+
     public static List<RemoteAdUnit> fromJson(String json) {
         if (json == null || json.trim().isEmpty()) return new ArrayList<>();
         try {
-            Gson gson = new Gson();
-            Type listType = new TypeToken<List<RemoteAdUnit>>() {}.getType();
-            List<RemoteAdUnit> units = gson.fromJson(json, listType);
+            List<RemoteAdUnit> units = GSON.fromJson(json, LIST_TYPE);
             return units != null ? units : new ArrayList<>();
         } catch (Exception e) {
             return new ArrayList<>();
