@@ -461,7 +461,12 @@ public class FirebaseAnalyticsEvents {
         params.putString("ad_format", adFormat != null ? adFormat.toString() : "unknown");
         params.putString("ad_unit_id", adUnitId != null ? adUnitId : "unknown");
         params.putString("ad_platform", AD_PLATFORM_ADMOB);
-        FirebaseAnalytics.getInstance(c).logEvent(eventName, params);
+        FirebaseAnalytics fa = FirebaseAnalytics.getInstance(c);
+        fa.logEvent(firebaseName(eventName), params);
+        // The placement's own view / click event from its config (e.g. home_ad_banner_view,
+        // home_ad_banner_click): logged on its impression / click, with the same parameters.
+        String custom = customEventName(eventName, placementKey, adFormat);
+        if (custom != null) fa.logEvent(custom, params);
 
         // Tee to the host app, if it registered a listener. Every placement-aware ad event in the
         // SDK passes through here, so one listener sees the whole funnel — request, fill, cache
@@ -482,6 +487,56 @@ public class FirebaseAnalyticsEvents {
             android.util.Log.d("AdEvent", eventName + " | placement=" + placementKey
                     + " format=" + adFormat + " unit=" + adUnitId);
         }
+    }
+
+    /**
+     * Firebase name for an SDK event. {@code ad_click} is one of Firebase Analytics' reserved
+     * event names (AdMob's automatic event): a manual logEvent with it is silently dropped, so
+     * no ad click ever reached Analytics. It goes to Firebase as {@code ad_clicked}; the
+     * placement listener (and so the host's own backend) still receives {@code ad_click}.
+     */
+    static String firebaseName(String eventName) {
+        return AdEvent.CLICK.equals(eventName) ? "ad_clicked" : eventName;
+    }
+
+    /** Custom event names Firebase accepts: letter first, then letters / digits / _, max 40. */
+    private static final java.util.regex.Pattern VALID_EVENT_NAME =
+            java.util.regex.Pattern.compile("[A-Za-z][A-Za-z0-9_]{0,39}");
+
+    /**
+     * The placement's configured view_event (on an impression) or click_event (on a click), or
+     * null when it has none, it's not one of those two events, or the name isn't usable.
+     * Before 1.0.73 only picture-in-picture ads logged these; every other format ignored them.
+     */
+    @androidx.annotation.Nullable
+    private static String customEventName(String eventName, String placementKey, AdType adFormat) {
+        boolean view = AdEvent.IMPRESSION.equals(eventName);
+        boolean click = AdEvent.CLICK.equals(eventName);
+        if ((!view && !click) || placementKey == null) return null;
+        com.adoreapps.ai.ads.PlacementConfig pc = placementConfig(placementKey, adFormat);
+        if (pc == null) return null;
+        String name = view ? pc.getViewEventName() : pc.getClickEventName();
+        if (name == null) return null;
+        name = name.trim();
+        if (!VALID_EVENT_NAME.matcher(name).matches()) return null;
+        String lower = name.toLowerCase(java.util.Locale.ROOT);
+        if (lower.startsWith("firebase_") || lower.startsWith("google_") || lower.startsWith("ga_")) return null;
+        // Never re-log one of the SDK's own funnel events under the custom name.
+        if (lower.equals(eventName) || lower.equals("ad_click") || lower.equals("ad_impression")) return null;
+        return name;
+    }
+
+    @androidx.annotation.Nullable
+    private static com.adoreapps.ai.ads.PlacementConfig placementConfig(String key, AdType format) {
+        try {
+            if (format == AdType.BANNER) return com.adoreapps.ai.ads.manager.BannerAdManager.INSTANCE.getPlacementConfig(key);
+            if (format == AdType.NATIVE) return com.adoreapps.ai.ads.manager.NativeAdManager.INSTANCE.getPlacementConfig(key);
+            if (format == AdType.INTERSTITIAL) return com.adoreapps.ai.ads.manager.InterstitialAdManager.INSTANCE.getPlacementConfig(key);
+            if (format == AdType.REWARDED) return com.adoreapps.ai.ads.manager.RewardAdManager.INSTANCE.getPlacementConfig(key);
+        } catch (Throwable ignored) {
+            // Analytics must never break ad delivery.
+        }
+        return null;
     }
 
     /**

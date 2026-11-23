@@ -320,7 +320,12 @@ afterEvaluate {
                 // 1.0.72 — pull ads-core 1.0.25 (RemoteAdUnit parses with one shared Gson + type:
                 //   startup applyRemoteConfig ANR in GsonTypes.resolveTypeVariable). Carousels on
                 //   low-memory phones (heap <= 256 MB) hold and load one ad, not 2–3 in parallel.
-                version = '1.0.72'
+                // 1.0.73 — Analytics: ad clicks go to Firebase as ad_clicked (ad_click is a reserved
+                //   Firebase event name and was silently dropped — GA4 had no ad clicks at all; the
+                //   placement listener still gets ad_click). Each placement's view_event / click_event
+                //   from its config is logged on its impression / click for banner, native,
+                //   interstitial and rewarded placements (before, only picture-in-picture did).
+                version = '1.0.73'
 
                 pom {
                     name = 'Adore Ads Next-Gen'
