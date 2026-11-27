@@ -4,6 +4,8 @@ import android.app.Activity
 import android.app.Application
 import android.content.Context
 import android.content.pm.ApplicationInfo
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import androidx.lifecycle.ProcessLifecycleOwner
 import kotlinx.serialization.json.Json
@@ -515,7 +517,7 @@ class AutoAds private constructor(
   }
 
   /**
-   * arks an [Activity] as one that is using Jetpack Compose for it's UI.
+   * Marks an [Activity] as one that is using Jetpack Compose for its UI.
    *
    * This is used internally to help the [AppEventMonitor] correctly identify screen transitions
    * within Compose applications.
@@ -532,5 +534,45 @@ class AutoAds private constructor(
    */
   internal fun registerScreenTransition(newScreen: Any) {
     appEventMonitor.registerScreenTransition(newScreen)
+  }
+
+  // ---------------------------------------------------------------- manual screen tracking
+
+  /**
+   * For apps whose screens are not Activities or Fragments: React Native, Flutter, a WebView shell
+   * or any custom navigation. AutoAds stops treating this Activity's own lifecycle, and the
+   * Fragments inside it, as screen transitions; the app reports its screens with [onScreenChanged]
+   * instead.
+   *
+   * Call once for the host Activity, e.g. in its `onCreate`. Safe to call from any thread.
+   */
+  fun useManualScreenTracking(activity: Activity) {
+    runOnMain { appEventMonitor.markComposeActivity(activity) }
+  }
+
+  /**
+   * Reports that the app moved to another screen, e.g. a route such as `"/game/pinball"`. It counts
+   * as a screen transition exactly like an Activity change, so the config's rules, the
+   * `ads_shown` cap, the [AdGate], exclusions and the quiet period after a full-screen ad all apply.
+   *
+   * Every call counts, even with the same name, so report real navigation changes only (de-duplicate
+   * on the app side). Use with [useManualScreenTracking]. Safe to call from any thread.
+   */
+  fun onScreenChanged(screenName: String) {
+    // A new key object per call: the monitor compares screens by identity.
+    val screen = ScreenKey(screenName)
+    runOnMain { appEventMonitor.registerScreenTransition(screen) }
+  }
+
+  /** The screen object reported by [onScreenChanged]; its name shows up in logs. */
+  private class ScreenKey(val name: String) {
+    override fun toString(): String = "Screen($name)"
+  }
+
+  private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
+
+  /** The event monitor is main-thread only; bridges (React Native, Flutter) call from other threads. */
+  private fun runOnMain(block: () -> Unit) {
+    if (Looper.myLooper() == Looper.getMainLooper()) block() else mainHandler.post(block)
   }
 }

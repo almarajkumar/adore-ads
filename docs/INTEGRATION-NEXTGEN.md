@@ -82,7 +82,7 @@ dependencies {
     implementation 'com.adoreapps.ai:ads-nextgen:1.0.73'
     // ads-core is pulled in transitively.
     // Optional: automatic full-screen ads on screen transitions.
-    implementation 'com.adoreapps.ai:auto-ads:1.0.23'
+    implementation 'com.adoreapps.ai:auto-ads:1.0.24'
 }
 ```
 
@@ -314,6 +314,23 @@ If the app also uses `auto-ads`, both systems share one record of the full-scree
 - **Interstitial, app-open and rewarded** mark themselves *before* `show()`, so a network's late "shown" callback can't confuse AutoAds.
 
 AutoAds' `ads_shown max:N` cap counts per day and survives app restarts (auto-ads 1.0.21+).
+
+### AutoAds in React Native, Flutter or other single-Activity apps (auto-ads 1.0.24+)
+
+AutoAds detects screen changes from Activity and Fragment lifecycles. Apps whose screens are drawn by React Native, Flutter or a WebView live in one Activity, so it would never see a transition. Report screens yourself instead:
+
+```kotlin
+// Once, for the host Activity (e.g. MainActivity.onCreate)
+AutoAds.getInstance().useManualScreenTracking(this)
+
+// On every real navigation (de-duplicate: every call counts, even with the same name)
+AutoAds.getInstance().onScreenChanged("/game/pinball")
+```
+
+- `useManualScreenTracking` stops that Activity's own start, and the Fragments inside it (react-native-screens uses Fragments), from counting as transitions.
+- `onScreenChanged` counts exactly like an Activity change: config rules, the daily `ads_shown` cap, `AdGate`, exclusions, the quiet period and the shared full-screen state all apply.
+- Both are safe to call from any thread (React Native and Flutter bridges call off the main thread).
+- Activity-name exclusions (`setAdExcludedActivities`, …) don't apply to these screens, because they're all in one Activity. Skip calling `onScreenChanged` for screens that should never trigger an ad.
 
 ## 6. Native ad binding (required)
 

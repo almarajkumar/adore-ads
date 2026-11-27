@@ -55,7 +55,7 @@ maven {
 implementation 'com.adoreapps.ai:ads:1.5.48'
 // or, on the GMA Next-Gen SDK (see docs/INTEGRATION-NEXTGEN.md)
 implementation 'com.adoreapps.ai:ads-nextgen:1.0.73'
-implementation 'com.adoreapps.ai:auto-ads:1.0.23'   // optional
+implementation 'com.adoreapps.ai:auto-ads:1.0.24'   // optional
 ```
 
 ## Quick Start

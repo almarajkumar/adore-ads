@@ -171,7 +171,7 @@ publishing {
             // 1.0.23 — share the full-screen ad state with adore-ads (ads-core FullScreenAdCoordinator):
             //   never show over another system's ad, ignore its ad screen as a transition, and treat
             //   the first transition after any ad closes as the return from that ad (no ad).
-            version = '1.0.23'
+            version = '1.0.24'
             pom {
                 name = 'Adore AutoAds'
                 description = 'Vendored Google AutoAds rules/preloading engine on GMA Next-Gen, published for the adore-ads stack.'

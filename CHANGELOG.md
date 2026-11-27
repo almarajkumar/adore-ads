@@ -6,12 +6,19 @@ All modules publish to GitHub Packages as `com.adoreapps.ai:<module>:<version>`.
 |---|---|---|
 | `ads-nextgen` | **1.0.73** | AdMob Next-Gen SDK library (Kotlin internals, Java API) |
 | `ads-core` | **1.0.25** | SDK-neutral config, placements, analytics and full-screen ad state (pulled in by `ads-nextgen`) |
-| `auto-ads` | **1.0.23** | Automatic full-screen ads on screen transitions (`AutoAds`) |
+| `auto-ads` | **1.0.24** | Automatic full-screen ads on screen transitions (`AutoAds`) |
 | `ads` | **1.5.48** | Legacy GMA SDK library |
 
 Apps currently on these: PicsBuddy, FunSwap and Taswee use `ads-nextgen:1.0.73` and `auto-ads:1.0.23`.
 
 ---
+
+## auto-ads 1.0.24 — 2026-11-27
+
+- **Manual screen tracking for non-Activity apps.** React Native, Flutter, WebView shells and other custom navigation have one Activity, so AutoAds never saw a screen transition. Two public calls, safe from any thread:
+  - `useManualScreenTracking(activity)`: stops counting that Activity's own lifecycle, and the Fragments inside it, as transitions.
+  - `onScreenChanged(screenName)`: reports a navigation, e.g. `"/game/pinball"`. It goes through the same pipeline as an Activity change, so rules, the daily `ads_shown` cap, the `AdGate`, the quiet period and the shared full-screen state all apply.
+- These wrap the existing internal Compose hooks (`markComposeActivity`, `registerScreenTransition`), which stay internal. Nothing changes for Activity / Fragment / Compose apps.
 
 ## ads-nextgen 1.0.73 — 2026-11-23
 
