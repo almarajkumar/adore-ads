@@ -49,7 +49,7 @@ dependencyResolutionManagement {
 
         // Adore Ads private Maven
         maven {
-            url = uri("https://maven.pkg.github.com/<owner>/adore-ads")
+            url = uri("https://maven.pkg.github.com/almarajkumar/adore-ads")
             credentials {
                 username = findProperty("gpr.user") ?: System.getenv("GITHUB_USERNAME")
                 password = findProperty("gpr.key") ?: System.getenv("GITHUB_TOKEN")
@@ -79,10 +79,15 @@ In your **app's `build.gradle`**:
 
 ```groovy
 dependencies {
-    implementation 'com.adoreapps.ai:ads-nextgen:1.0.0'
-    // ads-core is pulled in transitively
+    implementation 'com.adoreapps.ai:ads-nextgen:1.0.73'
+    // ads-core is pulled in transitively.
+    // Optional: automatic full-screen ads on screen transitions.
+    implementation 'com.adoreapps.ai:auto-ads:1.0.23'
 }
 ```
+
+Current versions and what changed in each are in [CHANGELOG.md](../CHANGELOG.md).
+`ads-nextgen` 1.0.68+ is built on the GMA Next-Gen SDK `ads-mobile-sdk` **1.6.0**.
 
 **Minimum requirements** (per the next-gen SDK):
 
@@ -203,6 +208,32 @@ AdoreAds.getInstance().bannerAds()
     .loadAndShowBannerAd(activity, "BANNER_HOME", container, BannerSize.MEDIUM_RECTANGLE);
 ```
 
+#### Smart-refresh banners (1.0.69+)
+
+Set `"smart_refresh": true` on a banner placement, in `ads_placements.json` or its Remote Config JSON. The placement then uses a buffered `BannerRefreshView` instead of the auto-refreshing `AdView`:
+- it preloads a few ads;
+- it swaps them into one view;
+- it schedules each refresh by the ad source that served the current ad.
+
+The same `loadAndShowBannerAd` / `bindLifecycle` calls work. Configure the buffer and rates once at startup:
+
+```java
+BannerAdManager.setSmartRefreshConfiguration(
+    new BannerRefreshConfiguration.Builder()
+        .setAdsBufferSize(3)                       // 1–10
+        .setDefaultRefreshRateInSeconds(60)        // 5–150
+        .setAdSourceRefreshRatesInSeconds(perSource) // e.g. {"ADMOB_NETWORK": 60, "APPLOVIN": 30}
+        .build());
+```
+
+The apps keep these values in `ads_placements.json` → `banner_refresh_config` (`ads_buffer_size`, `default_refresh_rate_seconds`, `ad_source_refresh_rates_seconds`). Remote Config `ad_banner_refresh_config` can override them.
+
+Limits of the smart-refresh path:
+- it uses the placement's **first ad unit only**, with no waterfall;
+- it doesn't apply `collapsible_anchor`.
+
+Since 1.0.71 its requests, impressions, clicks, revenue and wasted (expired-unshown) ads reach `AdAnalytics` and Firebase like any other banner.
+
 ### Reward
 
 ```java
@@ -235,6 +266,20 @@ AdoreAds.getInstance().nativeAds().loadAndShow(
 
 You **must** register a `NativeAdBinder` once at startup — see section 6.
 
+**Carousels** (`"carousel": true` placements) are shown with `showWithAutoRefresh`. Pass a `NativeShowCallback` to learn the real outcome (1.0.70+):
+
+```java
+NativeAdManager.getInstance().showWithAutoRefresh(
+    activity, container, shimmer, R.layout.my_native_ad, "NATIVE_HOME",
+    "HomeFragment", getViewLifecycleOwner(),
+    new NativeShowCallback() {
+        @Override public void onAdShown() { /* an ad is on screen */ }
+        @Override public void onAdNotAvailable() { /* nothing to show: hide the slot */ }
+    });
+```
+
+On low-memory phones (app heap limit 256 MB or less), carousels hold and load **one** ad instead of 2–3 (1.0.72+), because ad-SDK out-of-memory crashes cluster there. No app change is needed.
+
 ### App Open
 
 App Open ads show automatically when the app returns to the foreground. Just
@@ -260,6 +305,15 @@ AdoreAds.getInstance().appOpenAds().fetchAd();
 session-cooldown semantics by setting it to a smaller value during testing.
 
 ---
+
+### Full-screen ads and AutoAds together (1.0.70+)
+
+If the app also uses `auto-ads`, both systems share one record of the full-screen ad on screen (`FullScreenAdCoordinator` in `ads-core`):
+- **No stacking:** neither shows over the other's ad. Interstitial and app-open skip while another system's ad is up.
+- **Quiet period:** after any full-screen ad closes, automatic ads stay away for **3 s**. The first screen transition after an ad, which is the return from it, never triggers an ad. Change the length with `FullScreenAdCoordinator.setQuietPeriodMs(ms)`; `0` turns it off.
+- **Interstitial, app-open and rewarded** mark themselves *before* `show()`, so a network's late "shown" callback can't confuse AutoAds.
+
+AutoAds' `ads_shown max:N` cap counts per day and survives app restarts (auto-ads 1.0.21+).
 
 ## 6. Native ad binding (required)
 
@@ -358,6 +412,17 @@ AdAnalytics.setSink(new AdAnalytics.Sink() {
 
 A working sample is at
 [LoggingAnalyticsSink.java](../sampleapp-nextgen/src/main/java/com/adoreapps/sampleadsnextgen/LoggingAnalyticsSink.java).
+
+### Firebase events the library logs
+
+| Event | When | Notes |
+|---|---|---|
+| `ad_impression` | Each paid impression | GA4-standard event with `value`, `currency`, `ad_platform`, `ad_source`, `ad_format`, `ad_unit_name`. This is what Google Ads reads for ad revenue (1.0.67+). |
+| `paid_ad_impression` | Each paid impression | Custom event, kept alongside `ad_impression` |
+| `ad_clicked` | Each ad click | Not `ad_click`: that name is reserved by Firebase and was silently dropped before 1.0.73. The `AdAnalytics` sink / placement listener still gets `ad_click`. |
+| A placement's `view_event` / `click_event` | Impression / click of that placement | Set per placement in `ads_placements.json` (e.g. `"view_event": "home_ad_banner_view"`). Banner, native, interstitial, rewarded and PiP placements (1.0.73+). |
+
+Remote Config fetches time out after **8 s** (1.0.67+), so a slow network can't hold up the first ad.
 
 ---
 

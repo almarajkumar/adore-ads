@@ -47,12 +47,15 @@ A defensive hardening release — no new features, just bug fixes and AdMob poli
 ```groovy
 // settings.gradle
 maven {
-    url = uri("https://maven.pkg.github.com/rajkumaralma/adore-ads")
+    url = uri("https://maven.pkg.github.com/almarajkumar/adore-ads")
     credentials { username = ...; password = ... }
 }
 
-// app/build.gradle
-implementation 'com.adoreapps.ai:ads:1.5.7'
+// app/build.gradle: legacy GMA SDK module
+implementation 'com.adoreapps.ai:ads:1.5.48'
+// or, on the GMA Next-Gen SDK (see docs/INTEGRATION-NEXTGEN.md)
+implementation 'com.adoreapps.ai:ads-nextgen:1.0.73'
+implementation 'com.adoreapps.ai:auto-ads:1.0.23'   // optional
 ```
 
 ## Quick Start
@@ -92,3 +95,7 @@ AdoreAds.getInstance().interstitialAds().loadAndShowByPlacement(
 ## License
 
 Proprietary — AdoreApps. Internal use only.
+
+## Versions
+
+Current versions and release notes: [CHANGELOG.md](CHANGELOG.md).

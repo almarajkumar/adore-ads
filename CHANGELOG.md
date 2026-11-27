@@ -1,0 +1,77 @@
+# Changelog
+
+All modules publish to GitHub Packages as `com.adoreapps.ai:<module>:<version>`. Current versions:
+
+| Module | Version | What it is |
+|---|---|---|
+| `ads-nextgen` | **1.0.73** | AdMob Next-Gen SDK library (Kotlin internals, Java API) |
+| `ads-core` | **1.0.25** | SDK-neutral config, placements, analytics and full-screen ad state (pulled in by `ads-nextgen`) |
+| `auto-ads` | **1.0.23** | Automatic full-screen ads on screen transitions (`AutoAds`) |
+| `ads` | **1.5.48** | Legacy GMA SDK library |
+
+Apps currently on these: PicsBuddy, FunSwap and Taswee use `ads-nextgen:1.0.73` and `auto-ads:1.0.23`.
+
+---
+
+## ads-nextgen 1.0.73 — 2026-11-23
+
+- **Ad clicks reach GA4.** `ad_click` is a reserved Firebase event name, so the manual `logEvent("ad_click")` was silently dropped and GA4 had no ad clicks. Firebase now gets **`ad_clicked`**. The placement listener used by host backends still receives `ad_click`.
+- **Per-placement view and click events.** A placement's `view_event` / `click_event` from `ads_placements.json` (e.g. `home_ad_banner_view` / `home_ad_banner_click`) is logged on its impression / click for banner, native, interstitial and rewarded placements. Before, only picture-in-picture ads logged them.
+
+## ads-nextgen 1.0.72 / ads-core 1.0.25 — 2026-11-23
+
+- **Faster Remote Config parse at startup.** `RemoteAdUnit.fromJson` uses one shared Gson and list type. `applyRemoteConfig` used to build a new Gson + `TypeToken` per placement on the main thread, which caused ANRs (`GsonTypes.resolveTypeVariable`) on slow phones.
+- **One-ad carousels on low-memory phones.** When the app's heap limit is 256 MB or less (even with `largeHeap`), carousels hold and load one ad instead of 2–3 in parallel. Ad-SDK out-of-memory crashes cluster on those phones.
+
+## ads-nextgen 1.0.71 — 2026-11-23
+
+- **Analytics for smart-refresh banners.** `BannerRefreshView` (used for `smart_refresh` banners since 1.0.69) reported nothing: no request, impression, click or revenue, so those banners were missing from placement telemetry and Firebase ad revenue. It now has a `Listener` (request, load success / failure, impression, click, paid, and buffered ads destroyed unshown as *wasted*), which `BannerAdManager` wires to `AdAnalytics.sink()` and `FirebaseAnalyticsEvents` with the placement key. These are the same events as the normal `AdView` banner path.
+
+## ads-nextgen 1.0.70 / ads-core 1.0.24 / auto-ads 1.0.23 — 2026-11-18
+
+Shared full-screen ad state, so the library's own full-screen ads and AutoAds never stack.
+
+- **ads-core 1.0.24:** `FullScreenAdCoordinator` holds one record of the full-screen ad on screen across adore-ads and AutoAds, plus a short **quiet period** after an ad closes (default 3 s; `setQuietPeriodMs(0)` turns it off). A record stuck for 2 minutes is ignored.
+- **ads-nextgen 1.0.70:**
+  - Interstitial, app-open and rewarded ads record themselves, marked *before* `show()`, so a network's late "shown" callback can't fool AutoAds.
+  - Interstitial and app-open ads skip while another system's ad is on screen.
+  - Carousel placements shown with `showWithAutoRefresh(..., NativeShowCallback)` report the real outcome: `onAdShown` or `onAdNotAvailable`.
+- **auto-ads 1.0.23:**
+  - Records its own ads in the coordinator, and never shows over another system's ad.
+  - Ignores another system's ad screen as a screen transition.
+  - Treats the first transition after any ad closes as the return from it: no ad, and not counted.
+  - App-open skips the quiet period.
+
+## ads-nextgen 1.0.69 — 2026-11-11
+
+- **Smart-refresh banners.** `BannerAdManager.loadAndShowBannerAd` sends placements with `"smart_refresh": true` to the buffered `BannerRefreshView` instead of the auto-refreshing `AdView`:
+  - The view preloads a buffer of one-shot `BannerAd.load` ads and swaps them into one `AdView` with `registerBannerAd` + `recordManualImpression`.
+  - It schedules the next rotation per served ad source (`ResponseInfo.loadedAdSourceResponseInfo.id`), using the app's `BannerRefreshConfiguration` (see the integration guide).
+  - `bindLifecycle` pauses, resumes and destroys it; `destroyAll` cleans it up.
+  - An `onFirstDisplay` hook lets the show callback hide the shimmer on the first rendered ad.
+- **Known limits of the smart-refresh path:** it uses the first ad unit only (no waterfall) and doesn't apply `collapsible_anchor`.
+
+## ads-nextgen 1.0.68 / auto-ads 1.0.22 — 2026-11-11
+
+- **GMA Next-Gen SDK `ads-mobile-sdk` 1.4.0 → 1.6.0** across `ads-nextgen` and `auto-ads`. Mediation adapters upgraded (no new networks):
+
+| Adapter | From | To |
+|---|---|---|
+| applovin | 13.6.4.0 | 13.7.0.0 |
+| inmobi | 11.4.0.0 | 11.5.0.1 |
+| ironsource | 9.5.0.0 | 9.7.0.0 |
+| vungle | 7.7.7.0 | 7.7.9.0 |
+| facebook | 6.22.0.0 | 6.22.0.1 |
+| mintegral | 17.1.71.0 | 17.2.21.0 |
+| pangle | 8.2.0.4.0 | 8.4.0.5.0 |
+| unity-ads | 4.19.0 | 4.21.0 |
+| unity | 4.19.0.1 | 4.21.0.0 |
+
+## ads-nextgen 1.0.67 / ads 1.5.48 — 2026-11-10
+
+- **Remote Config fetch timeout of 8 s** (`RemoteConfigManager`), so a slow network can't delay the first ad or Remote Config read.
+- **GA4 `ad_impression` with value.** `FirebaseAnalyticsEvents.logPaidAdImpressionValue` also emits the GA4-standard `ad_impression` event, alongside the custom `paid_ad_impression`. It carries value, currency, `ad_platform`, `ad_source`, `ad_format` and `ad_unit_name`. This is the event Google Ads reads for ad revenue. It covers every manager routed through the paid-event sink: mediation, carousel and PiP.
+
+## auto-ads 1.0.21 — 2026-11-10
+
+- **The `ads_shown` cap is per day and survives restarts.** `AdStateManager.adsShown` was in memory, so it reset on every process death, and `ads_shown max:N` was effectively unlimited. A date-stamped `DailyAdsShownStore` (SharedPreferences) now loads on init, saves on each show and resets when the day rolls over, so the cap means "N per day".

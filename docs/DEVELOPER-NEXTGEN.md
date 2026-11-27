@@ -17,11 +17,17 @@ adore-ads/
 │                      analytics abstraction). Java, no GMA imports anywhere.
 │                      Published as com.adoreapps.ai:ads-core:1.0.x.
 │
-├── ads-nextgen/     ← AdMob-only library on the GMA Next-Gen SDK
-│                      (com.google.android.libraries.ads.mobile.sdk.*).
+├── ads-nextgen/     ← Library on the GMA Next-Gen SDK (ads-mobile-sdk 1.6.0)
+│                      (com.google.android.libraries.ads.mobile.sdk.*) with
+│                      next-gen mediation adapters.
 │                      Kotlin internals + Java public API.
 │                      Depends on :ads-core. Published as
 │                      com.adoreapps.ai:ads-nextgen:1.0.x.
+│
+├── auto-ads/        ← AutoAds: automatic full-screen ads on screen transitions,
+│                      sharing full-screen state with :ads-nextgen through
+│                      :ads-core (FullScreenAdCoordinator). Published as
+│                      com.adoreapps.ai:auto-ads:1.0.x.
 │
 ├── sampleapp/       ← Demo app for :ads.
 └── sampleapp-nextgen/ ← Demo app for :ads-nextgen.
@@ -136,6 +142,18 @@ case a single early load no-fills and is retried on the next request.
 
 ---
 
+### Why one shared full-screen ad record? (ads-core 1.0.24+)
+
+The library's own interstitial / app-open / rewarded ads and AutoAds run independently. Before 1.0.70 they could stack: AutoAds treated the library's ad screen as a screen transition and showed its own ad on top. `FullScreenAdCoordinator` (in `:ads-core`, so both sides see it without depending on each other) holds:
+- the one record of which system's full-screen ad is on screen;
+- a short quiet period after it closes (3 s by default).
+
+Each full-screen show marks itself *before* calling `show()`, because some mediation networks report "shown" late. A record older than 2 minutes is treated as stuck and ignored.
+
+### Why `ad_clicked` and not `ad_click`?
+
+`ad_click` is a name Firebase reserves for its own automatic event, so `logEvent("ad_click")` from app code is silently dropped. Before 1.0.73 GA4 recorded no ad clicks at all. Firebase now gets `ad_clicked`. The `AdAnalytics` sink and the placement listener (host-app backends) keep `ad_click`, because they aren't Firebase. Check new event names against Firebase's reserved list before adding them.
+
 ## How the facade routes
 
 ```
@@ -226,19 +244,24 @@ Release builds for `:ads-core` and `:ads-nextgen` produce `.aar`s in
 
 ### Publish
 
-Both modules are configured to publish to GitHub Packages
-(`maven.pkg.github.com/<owner>/adore-ads`). Set `GITHUB_USERNAME` /
+The modules publish to GitHub Packages
+(`maven.pkg.github.com/almarajkumar/adore-ads`). Set `GITHUB_USERNAME` /
 `GITHUB_TOKEN` in your env or `gpr.user` / `gpr.key` in
 `~/.gradle/gradle.properties`, then:
 
 ```bash
 ./gradlew :ads-core:publish
 ./gradlew :ads-nextgen:publish
+./gradlew :auto-ads:publish
 ```
 
-Bump the `version` in each module's `build.gradle` `afterEvaluate { ... }`
-block before publishing. Both follow semver — bump major when the public
-facade or wrapper types change in a non-additive way.
+Release checklist:
+1. Bump the `version` in each changed module's `build.gradle` `afterEvaluate { ... }` block. Bump `ads-core` whenever `ads-nextgen` or `auto-ads` needs its change: the POM pins it.
+2. Add an entry to [CHANGELOG.md](../CHANGELOG.md).
+3. Update [INTEGRATION-NEXTGEN.md](INTEGRATION-NEXTGEN.md) when app-facing behaviour, config keys or events change.
+4. Publish, then **push the commits to `origin`**. Published packages built from unpushed commits can't be rebuilt by anyone else.
+
+All modules follow semver: bump major when the public facade or wrapper types change in a non-additive way.
 
 ---
 
@@ -248,7 +271,8 @@ facade or wrapper types change in a non-additive way.
 |---|---|
 | Native ad **auto-refresh** | `NativeAdManager.setAutoRefreshEnabled(true)` stores the flag and logs a warning; no scheduling yet. Port the legacy module's `Handler.postDelayed` reload loop. |
 | Banner **collapsible anchor** | The next-gen `setGoogleExtrasBundle({"collapsible": ...})` extras *are* applied per Google's documented API, but `ads-mobile-sdk:1.0.1`'s serving stack returns a flat banner regardless — verified against the legacy `:ads` module on the same device / ad unit, where collapsible MREC creatives return reliably. There's no client-side workaround that doesn't re-introduce duplicate-class conflicts (the legacy `AdView` / `AdRequest` / `AdMobAdapter` we'd need live in `play-services-ads-api`, which we exclude because **72** classes overlap with `ads-mobile-sdk`'s bundled copies — `AdSize`, `MobileAds`, `RequestConfiguration`, etc.). Apps that need collapsible behaviour today should keep those placements on the legacy `:ads` module. |
-| Banner **pause / resume** | `pauseAll`/`resumeAll` are no-ops — the next-gen `AdView` doesn't expose pause/resume. `destroyAll` works. |
+| Banner **pause / resume** | `pauseAll`/`resumeAll` are no-ops for normal banners — the next-gen `AdView` doesn't expose pause/resume. `destroyAll` works. Smart-refresh banners (`smart_refresh: true`) *are* paused / resumed by `bindLifecycle`. |
+| **Smart-refresh** banners | Use the placement's first ad unit only (no waterfall) and don't apply `collapsible_anchor`. Their buffer preloads ads that can expire unshown (reported as *wasted*), so the show rate is lower than the `AdView` path. |
 | **Test device IDs** for production ad units | `setUseTestAdIds(true)` swaps to AdMob's static test units (works without device registration). The legacy `RequestConfiguration.setTestDeviceIds(...)` flow isn't ported — apps that want to test their *own* ad units with a "Test Ad" badge need to add this. |
 | Reward **convenience methods** | The legacy module has app-specific helpers like `loadAndShowWatermarkRewardAd`. These weren't ported — apps drive their own logic. |
 | **Phase 2: refactor `:ads` to consume `:ads-core`** | The legacy module currently has its own copies of `AdoreAdsConfig` / `PlacementConfig` / etc. Once `:ads-core` is stable, refactor `:ads` to depend on it and delete the duplicates. Risky vs. the published `1.5.x` — needs its own release. |
