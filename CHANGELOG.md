@@ -7,12 +7,16 @@ All modules publish to GitHub Packages as `com.adoreapps.ai:<module>:<version>`.
 | `ads-nextgen` | **1.0.73** | AdMob Next-Gen SDK library (Kotlin internals, Java API) |
 | `ads-core` | **1.0.25** | SDK-neutral config, placements, analytics and full-screen ad state (pulled in by `ads-nextgen`) |
 | `auto-ads` | **1.0.24** | Automatic full-screen ads on screen transitions (`AutoAds`) |
-| `rating` | **1.0.0** | Rating prompt (Play in-app review or star dialog) and in-app feedback screen with photos |
+| `rating` | **1.0.1** | Rating prompt (Play in-app review or star dialog) and in-app feedback screen with photos |
 | `ads` | **1.5.48** | Legacy GMA SDK library |
 
 Apps currently on these: PicsBuddy, FunSwap and Taswee use `ads-nextgen:1.0.73` and `auto-ads:1.0.23`.
 
 ---
+
+## rating 1.0.1 — 2026-12-03
+
+- `RatingConfig.Builder.setStarsBinder(StarsBinder)`: stars mode calls the app on open and on every star tap, after the module has updated the stars and subtitle, so an app that replaces `adore_rating_dialog_stars` can change more per star (emoji, title, message, button text). Nothing changes without a binder. PicsBuddy uses it for its Apero-style dialog.
 
 ## rating 1.0.0 — 2026-12-03
 

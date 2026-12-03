@@ -26,6 +26,7 @@ public final class RatingConfig {
     @Nullable final Runnable onLeaveApp;
     final boolean useFakeReviewManager;
     @Nullable final String appName;
+    @Nullable final StarsBinder starsBinder;
 
     private RatingConfig(Builder b) {
         feedbackSender = b.feedbackSender;
@@ -35,6 +36,7 @@ public final class RatingConfig {
         onLeaveApp = b.onLeaveApp;
         useFakeReviewManager = b.useFakeReviewManager;
         appName = b.appName;
+        starsBinder = b.starsBinder;
     }
 
     public static final class Builder {
@@ -45,6 +47,7 @@ public final class RatingConfig {
         @Nullable private Runnable onLeaveApp;
         private boolean useFakeReviewManager;
         @Nullable private String appName;
+        @Nullable private StarsBinder starsBinder;
 
         /** Delivers the feedback screen's content to the app's backend. */
         public Builder setFeedbackSender(@Nullable FeedbackSender sender) {
@@ -88,6 +91,12 @@ public final class RatingConfig {
         /** Name in the dialog title and email subject. Default: the app's label. */
         public Builder setAppName(@Nullable String appName) {
             this.appName = appName;
+            return this;
+        }
+
+        /** Stars mode: called on open and on every star tap, to restyle the dialog per star. */
+        public Builder setStarsBinder(@Nullable StarsBinder binder) {
+            this.starsBinder = binder;
             return this;
         }
 

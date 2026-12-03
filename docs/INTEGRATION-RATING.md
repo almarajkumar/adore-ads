@@ -10,7 +10,7 @@ backend call.
 Same GitHub Packages repository as the ads modules:
 
 ```groovy
-implementation 'com.adoreapps.ai:rating:1.0.0'
+implementation 'com.adoreapps.ai:rating:1.0.1'
 ```
 
 ## 2. Initialise in `Application.onCreate`
@@ -134,6 +134,11 @@ Override in the app (same names): colours `adore_rating_accent`, `adore_rating_o
 and `AdoreRating.Dialog` (star dialog); layouts `adore_rating_dialog_stars`,
 `adore_rating_activity_feedback`, `adore_rating_item_photo` (keep the view ids); any
 `adore_rating_*` string. English plus 20 languages are built in.
+
+Beyond the layout, `RatingConfig.Builder.setStarsBinder((root, stars) -> { ... })` (1.0.1) is
+called when the stars dialog opens (`stars` 0, or the stars kept across a rotation) and on every
+star tap, after the module has set the stars and the subtitle: change the emoji, title, message
+or button text per star there. Views of your own in the layout are found on `root`.
 
 ## 8. Testing
 

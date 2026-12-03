@@ -74,6 +74,18 @@ public final class StarsDialogFragment extends DialogFragment {
         v.findViewById(R.id.adore_rating_not_now).setOnClickListener(x -> dismissAsCancelled());
         rate.setOnClickListener(x -> submit());
         if (stars > 0) select(stars, false);
+        else bind(v, 0);
+    }
+
+    /** The app's per-star styling (RatingConfig.setStarsBinder), if it has one. */
+    private void bind(@Nullable View root, int n) {
+        AdoreRating r = AdoreRating.get();
+        if (root == null || r == null || r.config.starsBinder == null) return;
+        try {
+            r.config.starsBinder.onStars(root, n);
+        } catch (RuntimeException e) {
+            android.util.Log.w("AdoreRating", "starsBinder failed", e);
+        }
     }
 
     @Override
@@ -89,6 +101,7 @@ public final class StarsDialogFragment extends DialogFragment {
         }
         subtitle.setText(starText(n));
         rate.setEnabled(true);
+        bind(getView(), n);
         AdoreRating r = AdoreRating.get();
         if (byUser && r != null) {
             Bundle p = new Bundle();
