@@ -7,12 +7,18 @@ All modules publish to GitHub Packages as `com.adoreapps.ai:<module>:<version>`.
 | `ads-nextgen` | **1.0.73** | AdMob Next-Gen SDK library (Kotlin internals, Java API) |
 | `ads-core` | **1.0.25** | SDK-neutral config, placements, analytics and full-screen ad state (pulled in by `ads-nextgen`) |
 | `auto-ads` | **1.0.24** | Automatic full-screen ads on screen transitions (`AutoAds`) |
-| `rating` | **1.0.1** | Rating prompt (Play in-app review or star dialog) and in-app feedback screen with photos |
+| `rating` | **1.0.2** | Rating prompt (Play in-app review or star dialog) and in-app feedback screen with photos |
 | `ads` | **1.5.48** | Legacy GMA SDK library |
 
 Apps currently on these: PicsBuddy, FunSwap and Taswee use `ads-nextgen:1.0.73` and `auto-ads:1.0.23`.
 
 ---
+
+## rating 1.0.2 — 2026-12-03
+
+- `RatingConfig.Builder.setCloseOnlyWithButton(boolean)`: the stars dialog closes only with its own button (no tap outside, no Back).
+- Events: `rating_prompt_skipped` (trigger, reason) when the rules say no; `rating_star_selected` adds trigger; `rating_submit` adds action and touched; the stars `rating_dismiss` adds trigger, how and touched.
+- `RatingConfig.Builder.setDefaultStars(int)`: stars mode opens with these stars already selected (no `rating_star_selected` event for the preset). Default 0, unchanged.
 
 ## rating 1.0.1 — 2026-12-03
 

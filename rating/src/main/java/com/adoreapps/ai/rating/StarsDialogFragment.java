@@ -29,6 +29,9 @@ public final class StarsDialogFragment extends DialogFragment {
             R.string.adore_rating_star_3, R.string.adore_rating_star_4, R.string.adore_rating_star_5};
 
     private int stars;
+    /** The user picked stars themselves (not only the preset). */
+    private boolean touched;
+    private boolean closedWithButton;
     private boolean handled;
     private final ImageButton[] starViews = new ImageButton[5];
     private TextView subtitle;
@@ -46,6 +49,8 @@ public final class StarsDialogFragment extends DialogFragment {
     public void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setStyle(STYLE_NO_TITLE, R.style.AdoreRating_Dialog);
+        AdoreRating cfg = AdoreRating.get();
+        if (cfg != null && cfg.config.closeOnlyWithButton) setCancelable(false);
         if (savedInstanceState != null) stars = savedInstanceState.getInt(KEY_STARS, 0);
         // A restored dialog after process death has no AdoreRating instance: close it.
         if (AdoreRating.get() == null) dismissAllowingStateLoss();
@@ -73,6 +78,10 @@ public final class StarsDialogFragment extends DialogFragment {
         }
         v.findViewById(R.id.adore_rating_not_now).setOnClickListener(x -> dismissAsCancelled());
         rate.setOnClickListener(x -> submit());
+        // Preset stars (RatingConfig.setDefaultStars) on a fresh dialog; kept stars after a rotation.
+        if (stars == 0 && savedInstanceState == null && r != null && r.config.defaultStars > 0) {
+            stars = r.config.defaultStars;
+        }
         if (stars > 0) select(stars, false);
         else bind(v, 0);
     }
@@ -106,7 +115,9 @@ public final class StarsDialogFragment extends DialogFragment {
         if (byUser && r != null) {
             Bundle p = new Bundle();
             p.putLong("stars", n);
+            p.putString("trigger", trigger());
             r.event("rating_star_selected", p);
+            touched = true;
         }
     }
 
@@ -129,6 +140,10 @@ public final class StarsDialogFragment extends DialogFragment {
         Bundle p = new Bundle();
         p.putLong("stars", stars);
         p.putString("trigger", trigger);
+        // Where the tap leads, and whether the stars were picked or left as the preset.
+        p.putString("action", stars >= r.rules.starsToStore
+                ? (RatingRules.HAPPY_CARD.equals(r.rules.happyAction) ? "card" : "store") : "feedback");
+        p.putLong("touched", touched ? 1 : 0);
         r.event("rating_submit", p);
         dismissAllowingStateLoss();
         if (stars >= r.rules.starsToStore) {
@@ -148,6 +163,7 @@ public final class StarsDialogFragment extends DialogFragment {
     }
 
     private void dismissAsCancelled() {
+        closedWithButton = true;
         dismissAllowingStateLoss();
     }
 
@@ -162,6 +178,9 @@ public final class StarsDialogFragment extends DialogFragment {
             Bundle p = new Bundle();
             p.putString("stage", "stars");
             p.putLong("stars", stars);
+            p.putString("trigger", trigger());
+            p.putString("how", closedWithButton ? "button" : "outside_or_back");
+            p.putLong("touched", touched ? 1 : 0);
             r.event("rating_dismiss", p);
             r.finish(RatingOutcome.DISMISSED);
         }
@@ -178,6 +197,11 @@ public final class StarsDialogFragment extends DialogFragment {
     @Override
     public Dialog onCreateDialog(@Nullable Bundle savedInstanceState) {
         Dialog d = super.onCreateDialog(savedInstanceState);
+        AdoreRating r = AdoreRating.get();
+        if (r != null && r.config.closeOnlyWithButton) {
+            d.setCanceledOnTouchOutside(false);
+            return d;
+        }
         d.setCanceledOnTouchOutside(true);
         return d;
     }

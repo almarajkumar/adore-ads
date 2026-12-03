@@ -10,7 +10,7 @@ backend call.
 Same GitHub Packages repository as the ads modules:
 
 ```groovy
-implementation 'com.adoreapps.ai:rating:1.0.1'
+implementation 'com.adoreapps.ai:rating:1.0.2'
 ```
 
 ## 2. Initialise in `Application.onCreate`
@@ -113,12 +113,13 @@ Feedback page (Ratings filter).
 | Event | Params |
 |---|---|
 | `rating_prompt_shown` | trigger, mode |
+| `rating_prompt_skipped` | trigger, reason (the rules said no: `disabled`, `trigger_not_allowed`, `already_rated`, `feedback_sent`, `shown_this_session`, `max_prompts`, `cooldown`, `min_successes`, `min_sessions`, `min_hours_since_install`) |
 | `rating_prompt_blocked` | trigger (rules allowed it, the gate didn't) |
 | `rating_card_requested` / `rating_card_done` / `rating_card_error` | trigger, error |
-| `rating_star_selected` | stars |
-| `rating_submit` | stars, trigger |
+| `rating_star_selected` | stars, trigger |
+| `rating_submit` | stars, trigger, action (`store` / `card` / `feedback`), touched (1 if the user picked the stars, 0 if left at the preset) |
 | `rating_store_opened` | source (`prompt` / `settings`) |
-| `rating_dismiss` | stage (`stars` / `feedback`), stars |
+| `rating_dismiss` | stage (`stars` / `feedback`), stars; stars stage also trigger, how (`button` / `outside_or_back`), touched |
 | `rating_feedback_view` | stars, trigger |
 | `rating_feedback_photo_added` | count |
 | `rating_feedback_sent` | stars, tags, photos, has_email |

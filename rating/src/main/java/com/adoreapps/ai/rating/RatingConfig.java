@@ -27,6 +27,8 @@ public final class RatingConfig {
     final boolean useFakeReviewManager;
     @Nullable final String appName;
     @Nullable final StarsBinder starsBinder;
+    final int defaultStars;
+    final boolean closeOnlyWithButton;
 
     private RatingConfig(Builder b) {
         feedbackSender = b.feedbackSender;
@@ -37,6 +39,8 @@ public final class RatingConfig {
         useFakeReviewManager = b.useFakeReviewManager;
         appName = b.appName;
         starsBinder = b.starsBinder;
+        defaultStars = b.defaultStars;
+        closeOnlyWithButton = b.closeOnlyWithButton;
     }
 
     public static final class Builder {
@@ -48,6 +52,8 @@ public final class RatingConfig {
         private boolean useFakeReviewManager;
         @Nullable private String appName;
         @Nullable private StarsBinder starsBinder;
+        private int defaultStars;
+        private boolean closeOnlyWithButton;
 
         /** Delivers the feedback screen's content to the app's backend. */
         public Builder setFeedbackSender(@Nullable FeedbackSender sender) {
@@ -97,6 +103,24 @@ public final class RatingConfig {
         /** Stars mode: called on open and on every star tap, to restyle the dialog per star. */
         public Builder setStarsBinder(@Nullable StarsBinder binder) {
             this.starsBinder = binder;
+            return this;
+        }
+
+        /**
+         * Stars mode: the stars already selected when the dialog opens (0-5, default 0). The user
+         * can still change them; no "rating_star_selected" event is sent for the preset.
+         */
+        public Builder setDefaultStars(int stars) {
+            this.defaultStars = Math.max(0, Math.min(5, stars));
+            return this;
+        }
+
+        /**
+         * Stars mode: the dialog closes only with its own not-now / close button, not by a tap
+         * outside it or Back. Default false (both close it).
+         */
+        public Builder setCloseOnlyWithButton(boolean closeOnlyWithButton) {
+            this.closeOnlyWithButton = closeOnlyWithButton;
             return this;
         }
 

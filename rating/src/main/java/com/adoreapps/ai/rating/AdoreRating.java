@@ -132,6 +132,10 @@ public final class AdoreRating {
                 trigger, r.shownThisSession);
         if (reason != null) {
             Log.d(TAG, "not shown (" + trigger + "): " + reason);
+            Bundle p = new Bundle();
+            p.putString("trigger", trigger);
+            p.putString("reason", reason.length() > 90 ? reason.substring(0, 90) : reason);
+            r.event("rating_prompt_skipped", p);
             return false;
         }
         // The app's gate is asked right before showing, after the delay: the screen this is

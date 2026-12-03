@@ -46,7 +46,7 @@ afterEvaluate {
                 // 1.0.0 — first release: rules (successes, sessions, install age, cooldown, max
                 //   prompts), Play in-app review card or star dialog, feedback screen with tags,
                 //   text, email and photos sent through the app's FeedbackSender.
-                version = '1.0.1'
+                version = '1.0.2'
 
                 pom {
                     name = 'Adore Rating'
