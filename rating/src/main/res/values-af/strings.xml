@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="adore_rating_title">Hoe sou jy %1$s gradeer?</string>
+    <string name="adore_rating_tap_star">Tik op \'n ster om te gradeer</string>
+    <string name="adore_rating_star_1">Baie sleg</string>
+    <string name="adore_rating_star_2">Sleg</string>
+    <string name="adore_rating_star_3">Gaan so</string>
+    <string name="adore_rating_star_4">Goed</string>
+    <string name="adore_rating_star_5">Uitstekend!</string>
+    <string name="adore_rating_star_cd">%1$d uit 5 sterre</string>
+    <string name="adore_rating_rate">Gradeer</string>
+    <string name="adore_rating_not_now">Nie nou nie</string>
+    <string name="adore_rating_feedback_title">Help ons verbeter</string>
+    <string name="adore_rating_feedback_subtitle">Vertel ons wat verkeerd geloop het. Dit gaan direk na ons span.</string>
+    <string name="adore_rating_your_rating">Jou gradering: %1$d uit 5</string>
+    <string name="adore_rating_tags_label">Wat kan beter wees?</string>
+    <string name="adore_rating_tag_results">Resultate lyk verkeerd</string>
+    <string name="adore_rating_tag_ads">Te veel advertensies</string>
+    <string name="adore_rating_tag_slow">Te stadig</string>
+    <string name="adore_rating_tag_crash">Ineenstortings of vries</string>
+    <string name="adore_rating_tag_price">Te duur</string>
+    <string name="adore_rating_tag_other">Iets anders</string>
+    <string name="adore_rating_message_hint">Vertel ons meer (opsioneel)</string>
+    <string name="adore_rating_message_min">Skryf asseblief ten minste %1$d karakters</string>
+    <string name="adore_rating_need_input">Kies \'n opsie of skryf \'n boodskap</string>
+    <string name="adore_rating_email_hint">E-pos (opsioneel, vir \'n antwoord)</string>
+    <string name="adore_rating_email_invalid">Gaan asseblief hierdie e-posadres na</string>
+    <string name="adore_rating_photos_label">Voeg skermskote by (opsioneel, tot %1$d)</string>
+    <string name="adore_rating_add_photo">Voeg foto by</string>
+    <string name="adore_rating_remove_photo">Verwyder foto</string>
+    <string name="adore_rating_send">Stuur</string>
+    <string name="adore_rating_sending">Stuur tans…</string>
+    <string name="adore_rating_thanks">Dankie vir jou terugvoer!</string>
+    <string name="adore_rating_send_failed">Kon nie stuur nie. Gaan jou verbinding na en probeer weer.</string>
+    <string name="adore_rating_send_email">Stuur eerder per e-pos</string>
+    <string name="adore_rating_no_mail_app">Geen e-posprogram gevind nie</string>
+    <string name="adore_rating_email_subject">%1$s-terugvoer</string>
+    <string name="adore_rating_close">Maak toe</string>
+</resources>

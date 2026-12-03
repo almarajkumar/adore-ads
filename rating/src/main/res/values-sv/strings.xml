@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="adore_rating_title">Vilket betyg ger du %1$s?</string>
+    <string name="adore_rating_tap_star">Tryck på en stjärna för att betygsätta</string>
+    <string name="adore_rating_star_1">Mycket dålig</string>
+    <string name="adore_rating_star_2">Dålig</string>
+    <string name="adore_rating_star_3">Okej</string>
+    <string name="adore_rating_star_4">Bra</string>
+    <string name="adore_rating_star_5">Utmärkt!</string>
+    <string name="adore_rating_star_cd">%1$d av 5 stjärnor</string>
+    <string name="adore_rating_rate">Betygsätt</string>
+    <string name="adore_rating_not_now">Inte nu</string>
+    <string name="adore_rating_feedback_title">Hjälp oss att bli bättre</string>
+    <string name="adore_rating_feedback_subtitle">Berätta vad som gick fel. Det går direkt till vårt team.</string>
+    <string name="adore_rating_your_rating">Ditt betyg: %1$d av 5</string>
+    <string name="adore_rating_tags_label">Vad kan bli bättre?</string>
+    <string name="adore_rating_tag_results">Resultaten ser fel ut</string>
+    <string name="adore_rating_tag_ads">För mycket reklam</string>
+    <string name="adore_rating_tag_slow">För långsam</string>
+    <string name="adore_rating_tag_crash">Kraschar eller fryser</string>
+    <string name="adore_rating_tag_price">För dyr</string>
+    <string name="adore_rating_tag_other">Något annat</string>
+    <string name="adore_rating_message_hint">Berätta mer (valfritt)</string>
+    <string name="adore_rating_message_min">Skriv minst %1$d tecken</string>
+    <string name="adore_rating_need_input">Välj ett alternativ eller skriv ett meddelande</string>
+    <string name="adore_rating_email_hint">E-post (valfritt, för svar)</string>
+    <string name="adore_rating_email_invalid">Kontrollera e-postadressen</string>
+    <string name="adore_rating_photos_label">Lägg till skärmbilder (valfritt, upp till %1$d)</string>
+    <string name="adore_rating_add_photo">Lägg till foto</string>
+    <string name="adore_rating_remove_photo">Ta bort foto</string>
+    <string name="adore_rating_send">Skicka</string>
+    <string name="adore_rating_sending">Skickar…</string>
+    <string name="adore_rating_thanks">Tack för din feedback!</string>
+    <string name="adore_rating_send_failed">Kunde inte skicka. Kontrollera anslutningen och försök igen.</string>
+    <string name="adore_rating_send_email">Skicka via e-post i stället</string>
+    <string name="adore_rating_no_mail_app">Ingen e-postapp hittades</string>
+    <string name="adore_rating_email_subject">Feedback om %1$s</string>
+    <string name="adore_rating_close">Stäng</string>
+</resources>

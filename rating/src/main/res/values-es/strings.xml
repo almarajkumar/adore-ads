@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="adore_rating_title">¿Cómo calificarías %1$s?</string>
+    <string name="adore_rating_tap_star">Toca una estrella para calificar</string>
+    <string name="adore_rating_star_1">Muy mala</string>
+    <string name="adore_rating_star_2">Mala</string>
+    <string name="adore_rating_star_3">Regular</string>
+    <string name="adore_rating_star_4">Buena</string>
+    <string name="adore_rating_star_5">¡Excelente!</string>
+    <string name="adore_rating_star_cd">%1$d de 5 estrellas</string>
+    <string name="adore_rating_rate">Calificar</string>
+    <string name="adore_rating_not_now">Ahora no</string>
+    <string name="adore_rating_feedback_title">Ayúdanos a mejorar</string>
+    <string name="adore_rating_feedback_subtitle">Cuéntanos qué salió mal. Llega directamente a nuestro equipo.</string>
+    <string name="adore_rating_your_rating">Tu calificación: %1$d de 5</string>
+    <string name="adore_rating_tags_label">¿Qué podría mejorar?</string>
+    <string name="adore_rating_tag_results">Los resultados se ven mal</string>
+    <string name="adore_rating_tag_ads">Demasiados anuncios</string>
+    <string name="adore_rating_tag_slow">Demasiado lenta</string>
+    <string name="adore_rating_tag_crash">Se cierra o se congela</string>
+    <string name="adore_rating_tag_price">Demasiado cara</string>
+    <string name="adore_rating_tag_other">Otra cosa</string>
+    <string name="adore_rating_message_hint">Cuéntanos más (opcional)</string>
+    <string name="adore_rating_message_min">Escribe al menos %1$d caracteres</string>
+    <string name="adore_rating_need_input">Elige una opción o escribe un mensaje</string>
+    <string name="adore_rating_email_hint">Correo (opcional, para responderte)</string>
+    <string name="adore_rating_email_invalid">Revisa esta dirección de correo</string>
+    <string name="adore_rating_photos_label">Añade capturas (opcional, hasta %1$d)</string>
+    <string name="adore_rating_add_photo">Añadir foto</string>
+    <string name="adore_rating_remove_photo">Quitar foto</string>
+    <string name="adore_rating_send">Enviar</string>
+    <string name="adore_rating_sending">Enviando…</string>
+    <string name="adore_rating_thanks">¡Gracias por tus comentarios!</string>
+    <string name="adore_rating_send_failed">No se pudo enviar. Revisa tu conexión e inténtalo de nuevo.</string>
+    <string name="adore_rating_send_email">Enviar por correo</string>
+    <string name="adore_rating_no_mail_app">No se encontró ninguna app de correo</string>
+    <string name="adore_rating_email_subject">Comentarios sobre %1$s</string>
+    <string name="adore_rating_close">Cerrar</string>
+</resources>

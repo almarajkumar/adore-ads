@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="adore_rating_title">Hoe zou je %1$s beoordelen?</string>
+    <string name="adore_rating_tap_star">Tik op een ster om te beoordelen</string>
+    <string name="adore_rating_star_1">Heel slecht</string>
+    <string name="adore_rating_star_2">Slecht</string>
+    <string name="adore_rating_star_3">Oké</string>
+    <string name="adore_rating_star_4">Goed</string>
+    <string name="adore_rating_star_5">Uitstekend!</string>
+    <string name="adore_rating_star_cd">%1$d van 5 sterren</string>
+    <string name="adore_rating_rate">Beoordelen</string>
+    <string name="adore_rating_not_now">Niet nu</string>
+    <string name="adore_rating_feedback_title">Help ons verbeteren</string>
+    <string name="adore_rating_feedback_subtitle">Vertel ons wat er misging. Het gaat rechtstreeks naar ons team.</string>
+    <string name="adore_rating_your_rating">Jouw beoordeling: %1$d van 5</string>
+    <string name="adore_rating_tags_label">Wat kan er beter?</string>
+    <string name="adore_rating_tag_results">Resultaten kloppen niet</string>
+    <string name="adore_rating_tag_ads">Te veel advertenties</string>
+    <string name="adore_rating_tag_slow">Te traag</string>
+    <string name="adore_rating_tag_crash">Crasht of loopt vast</string>
+    <string name="adore_rating_tag_price">Te duur</string>
+    <string name="adore_rating_tag_other">Iets anders</string>
+    <string name="adore_rating_message_hint">Vertel ons meer (optioneel)</string>
+    <string name="adore_rating_message_min">Schrijf minstens %1$d tekens</string>
+    <string name="adore_rating_need_input">Kies een optie of schrijf een bericht</string>
+    <string name="adore_rating_email_hint">E-mail (optioneel, voor een antwoord)</string>
+    <string name="adore_rating_email_invalid">Controleer dit e-mailadres</string>
+    <string name="adore_rating_photos_label">Screenshots toevoegen (optioneel, max. %1$d)</string>
+    <string name="adore_rating_add_photo">Foto toevoegen</string>
+    <string name="adore_rating_remove_photo">Foto verwijderen</string>
+    <string name="adore_rating_send">Verzenden</string>
+    <string name="adore_rating_sending">Bezig met verzenden…</string>
+    <string name="adore_rating_thanks">Bedankt voor je feedback!</string>
+    <string name="adore_rating_send_failed">Verzenden mislukt. Controleer je verbinding en probeer het opnieuw.</string>
+    <string name="adore_rating_send_email">Liever per e-mail versturen</string>
+    <string name="adore_rating_no_mail_app">Geen e-mailapp gevonden</string>
+    <string name="adore_rating_email_subject">Feedback over %1$s</string>
+    <string name="adore_rating_close">Sluiten</string>
+</resources>

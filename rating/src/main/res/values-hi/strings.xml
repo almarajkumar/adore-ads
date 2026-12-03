@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="adore_rating_title">आप %1$s को कितनी रेटिंग देंगे?</string>
+    <string name="adore_rating_tap_star">रेटिंग देने के लिए किसी स्टार पर टैप करें</string>
+    <string name="adore_rating_star_1">बहुत खराब</string>
+    <string name="adore_rating_star_2">खराब</string>
+    <string name="adore_rating_star_3">ठीक-ठाक</string>
+    <string name="adore_rating_star_4">अच्छा</string>
+    <string name="adore_rating_star_5">बेहतरीन!</string>
+    <string name="adore_rating_star_cd">5 में से %1$d स्टार</string>
+    <string name="adore_rating_rate">रेट करें</string>
+    <string name="adore_rating_not_now">अभी नहीं</string>
+    <string name="adore_rating_feedback_title">बेहतर बनाने में हमारी मदद करें</string>
+    <string name="adore_rating_feedback_subtitle">बताएँ कि क्या गलत हुआ। यह सीधे हमारी टीम तक पहुँचता है।</string>
+    <string name="adore_rating_your_rating">आपकी रेटिंग: 5 में से %1$d</string>
+    <string name="adore_rating_tags_label">क्या बेहतर हो सकता है?</string>
+    <string name="adore_rating_tag_results">नतीजे गलत लगते हैं</string>
+    <string name="adore_rating_tag_ads">बहुत ज़्यादा विज्ञापन</string>
+    <string name="adore_rating_tag_slow">बहुत धीमा</string>
+    <string name="adore_rating_tag_crash">क्रैश होता है या अटकता है</string>
+    <string name="adore_rating_tag_price">बहुत महँगा</string>
+    <string name="adore_rating_tag_other">कुछ और</string>
+    <string name="adore_rating_message_hint">और बताएँ (वैकल्पिक)</string>
+    <string name="adore_rating_message_min">कृपया कम से कम %1$d अक्षर लिखें</string>
+    <string name="adore_rating_need_input">कोई विकल्प चुनें या संदेश लिखें</string>
+    <string name="adore_rating_email_hint">ईमेल (वैकल्पिक, जवाब के लिए)</string>
+    <string name="adore_rating_email_invalid">कृपया यह ईमेल पता जाँचें</string>
+    <string name="adore_rating_photos_label">स्क्रीनशॉट जोड़ें (वैकल्पिक, %1$d तक)</string>
+    <string name="adore_rating_add_photo">फ़ोटो जोड़ें</string>
+    <string name="adore_rating_remove_photo">फ़ोटो हटाएँ</string>
+    <string name="adore_rating_send">भेजें</string>
+    <string name="adore_rating_sending">भेजा जा रहा है…</string>
+    <string name="adore_rating_thanks">आपके फ़ीडबैक के लिए धन्यवाद!</string>
+    <string name="adore_rating_send_failed">भेजा नहीं जा सका। कनेक्शन जाँचें और फिर से कोशिश करें।</string>
+    <string name="adore_rating_send_email">इसके बजाय ईमेल से भेजें</string>
+    <string name="adore_rating_no_mail_app">कोई ईमेल ऐप नहीं मिला</string>
+    <string name="adore_rating_email_subject">%1$s फ़ीडबैक</string>
+    <string name="adore_rating_close">बंद करें</string>
+</resources>

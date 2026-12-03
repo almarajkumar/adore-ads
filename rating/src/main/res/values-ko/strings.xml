@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="adore_rating_title">%1$s을(를) 평가해 주세요</string>
+    <string name="adore_rating_tap_star">별을 탭해 평가하세요</string>
+    <string name="adore_rating_star_1">매우 나쁨</string>
+    <string name="adore_rating_star_2">나쁨</string>
+    <string name="adore_rating_star_3">보통</string>
+    <string name="adore_rating_star_4">좋음</string>
+    <string name="adore_rating_star_5">최고예요!</string>
+    <string name="adore_rating_star_cd">5점 중 %1$d점</string>
+    <string name="adore_rating_rate">평가하기</string>
+    <string name="adore_rating_not_now">나중에</string>
+    <string name="adore_rating_feedback_title">개선에 도움을 주세요</string>
+    <string name="adore_rating_feedback_subtitle">무엇이 문제였는지 알려 주세요. 팀에 바로 전달됩니다.</string>
+    <string name="adore_rating_your_rating">내 평가: 5점 중 %1$d점</string>
+    <string name="adore_rating_tags_label">어떤 점이 아쉬웠나요?</string>
+    <string name="adore_rating_tag_results">결과가 이상해요</string>
+    <string name="adore_rating_tag_ads">광고가 너무 많아요</string>
+    <string name="adore_rating_tag_slow">너무 느려요</string>
+    <string name="adore_rating_tag_crash">앱이 멈추거나 꺼져요</string>
+    <string name="adore_rating_tag_price">너무 비싸요</string>
+    <string name="adore_rating_tag_other">기타</string>
+    <string name="adore_rating_message_hint">자세히 알려 주세요(선택)</string>
+    <string name="adore_rating_message_min">%1$d자 이상 입력해 주세요</string>
+    <string name="adore_rating_need_input">항목을 선택하거나 메시지를 입력해 주세요</string>
+    <string name="adore_rating_email_hint">이메일(선택, 답장용)</string>
+    <string name="adore_rating_email_invalid">이메일 주소를 확인해 주세요</string>
+    <string name="adore_rating_photos_label">스크린샷 추가(선택, 최대 %1$d장)</string>
+    <string name="adore_rating_add_photo">사진 추가</string>
+    <string name="adore_rating_remove_photo">사진 삭제</string>
+    <string name="adore_rating_send">보내기</string>
+    <string name="adore_rating_sending">보내는 중…</string>
+    <string name="adore_rating_thanks">의견을 보내 주셔서 감사합니다!</string>
+    <string name="adore_rating_send_failed">보내지 못했습니다. 연결을 확인하고 다시 시도해 주세요.</string>
+    <string name="adore_rating_send_email">이메일로 보내기</string>
+    <string name="adore_rating_no_mail_app">이메일 앱을 찾을 수 없습니다</string>
+    <string name="adore_rating_email_subject">%1$s 의견</string>
+    <string name="adore_rating_close">닫기</string>
+</resources>

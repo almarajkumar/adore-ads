@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="adore_rating_title">كيف تقيّم %1$s؟</string>
+    <string name="adore_rating_tap_star">اضغط على نجمة للتقييم</string>
+    <string name="adore_rating_star_1">سيئ جدًا</string>
+    <string name="adore_rating_star_2">سيئ</string>
+    <string name="adore_rating_star_3">مقبول</string>
+    <string name="adore_rating_star_4">جيد</string>
+    <string name="adore_rating_star_5">ممتاز!</string>
+    <string name="adore_rating_star_cd">%1$d من 5 نجوم</string>
+    <string name="adore_rating_rate">قيّم</string>
+    <string name="adore_rating_not_now">ليس الآن</string>
+    <string name="adore_rating_feedback_title">ساعدنا على التحسين</string>
+    <string name="adore_rating_feedback_subtitle">أخبرنا بما حدث. تصل ملاحظاتك مباشرة إلى فريقنا.</string>
+    <string name="adore_rating_your_rating">تقييمك: %1$d من 5</string>
+    <string name="adore_rating_tags_label">ما الذي يمكن تحسينه؟</string>
+    <string name="adore_rating_tag_results">النتائج تبدو خاطئة</string>
+    <string name="adore_rating_tag_ads">إعلانات كثيرة جدًا</string>
+    <string name="adore_rating_tag_slow">بطيء جدًا</string>
+    <string name="adore_rating_tag_crash">أعطال أو تجمّد</string>
+    <string name="adore_rating_tag_price">مكلف جدًا</string>
+    <string name="adore_rating_tag_other">شيء آخر</string>
+    <string name="adore_rating_message_hint">أخبرنا بالمزيد (اختياري)</string>
+    <string name="adore_rating_message_min">يُرجى كتابة %1$d أحرف على الأقل</string>
+    <string name="adore_rating_need_input">اختر خيارًا أو اكتب رسالة</string>
+    <string name="adore_rating_email_hint">البريد الإلكتروني (اختياري، للرد)</string>
+    <string name="adore_rating_email_invalid">يُرجى التحقق من عنوان البريد الإلكتروني</string>
+    <string name="adore_rating_photos_label">أضف لقطات شاشة (اختياري، حتى %1$d)</string>
+    <string name="adore_rating_add_photo">إضافة صورة</string>
+    <string name="adore_rating_remove_photo">إزالة الصورة</string>
+    <string name="adore_rating_send">إرسال</string>
+    <string name="adore_rating_sending">جارٍ الإرسال…</string>
+    <string name="adore_rating_thanks">شكرًا على ملاحظاتك!</string>
+    <string name="adore_rating_send_failed">تعذّر الإرسال. تحقق من الاتصال وحاول مرة أخرى.</string>
+    <string name="adore_rating_send_email">الإرسال عبر البريد الإلكتروني بدلًا من ذلك</string>
+    <string name="adore_rating_no_mail_app">لم يتم العثور على تطبيق بريد إلكتروني</string>
+    <string name="adore_rating_email_subject">ملاحظات %1$s</string>
+    <string name="adore_rating_close">إغلاق</string>
+</resources>

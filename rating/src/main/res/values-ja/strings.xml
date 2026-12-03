@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="adore_rating_title">%1$s を評価してください</string>
+    <string name="adore_rating_tap_star">星をタップして評価</string>
+    <string name="adore_rating_star_1">とても悪い</string>
+    <string name="adore_rating_star_2">悪い</string>
+    <string name="adore_rating_star_3">普通</string>
+    <string name="adore_rating_star_4">良い</string>
+    <string name="adore_rating_star_5">最高！</string>
+    <string name="adore_rating_star_cd">5つ星中%1$d</string>
+    <string name="adore_rating_rate">評価する</string>
+    <string name="adore_rating_not_now">今はしない</string>
+    <string name="adore_rating_feedback_title">改善にご協力ください</string>
+    <string name="adore_rating_feedback_subtitle">問題点を教えてください。チームに直接届きます。</string>
+    <string name="adore_rating_your_rating">あなたの評価：5つ星中%1$d</string>
+    <string name="adore_rating_tags_label">改善してほしい点は？</string>
+    <string name="adore_rating_tag_results">結果がおかしい</string>
+    <string name="adore_rating_tag_ads">広告が多すぎる</string>
+    <string name="adore_rating_tag_slow">動作が遅い</string>
+    <string name="adore_rating_tag_crash">落ちる・固まる</string>
+    <string name="adore_rating_tag_price">高すぎる</string>
+    <string name="adore_rating_tag_other">その他</string>
+    <string name="adore_rating_message_hint">詳しく教えてください（任意）</string>
+    <string name="adore_rating_message_min">%1$d 文字以上入力してください</string>
+    <string name="adore_rating_need_input">項目を選ぶかメッセージを入力してください</string>
+    <string name="adore_rating_email_hint">メールアドレス（任意・返信用）</string>
+    <string name="adore_rating_email_invalid">メールアドレスを確認してください</string>
+    <string name="adore_rating_photos_label">スクリーンショットを追加（任意・最大%1$d枚）</string>
+    <string name="adore_rating_add_photo">写真を追加</string>
+    <string name="adore_rating_remove_photo">写真を削除</string>
+    <string name="adore_rating_send">送信</string>
+    <string name="adore_rating_sending">送信中…</string>
+    <string name="adore_rating_thanks">フィードバックありがとうございます！</string>
+    <string name="adore_rating_send_failed">送信できませんでした。接続を確認してもう一度お試しください。</string>
+    <string name="adore_rating_send_email">メールで送信する</string>
+    <string name="adore_rating_no_mail_app">メールアプリが見つかりません</string>
+    <string name="adore_rating_email_subject">%1$s へのフィードバック</string>
+    <string name="adore_rating_close">閉じる</string>
+</resources>

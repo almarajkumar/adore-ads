@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="adore_rating_title">%1$s uygulamasını nasıl değerlendirirsiniz?</string>
+    <string name="adore_rating_tap_star">Puan vermek için bir yıldıza dokunun</string>
+    <string name="adore_rating_star_1">Çok kötü</string>
+    <string name="adore_rating_star_2">Kötü</string>
+    <string name="adore_rating_star_3">İdare eder</string>
+    <string name="adore_rating_star_4">İyi</string>
+    <string name="adore_rating_star_5">Mükemmel!</string>
+    <string name="adore_rating_star_cd">5 üzerinden %1$d yıldız</string>
+    <string name="adore_rating_rate">Puan ver</string>
+    <string name="adore_rating_not_now">Şimdi değil</string>
+    <string name="adore_rating_feedback_title">Gelişmemize yardım edin</string>
+    <string name="adore_rating_feedback_subtitle">Neyin yanlış gittiğini anlatın. Doğrudan ekibimize ulaşır.</string>
+    <string name="adore_rating_your_rating">Puanınız: 5 üzerinden %1$d</string>
+    <string name="adore_rating_tags_label">Ne daha iyi olabilir?</string>
+    <string name="adore_rating_tag_results">Sonuçlar yanlış görünüyor</string>
+    <string name="adore_rating_tag_ads">Çok fazla reklam</string>
+    <string name="adore_rating_tag_slow">Çok yavaş</string>
+    <string name="adore_rating_tag_crash">Çöküyor veya donuyor</string>
+    <string name="adore_rating_tag_price">Çok pahalı</string>
+    <string name="adore_rating_tag_other">Başka bir şey</string>
+    <string name="adore_rating_message_hint">Biraz daha anlatın (isteğe bağlı)</string>
+    <string name="adore_rating_message_min">Lütfen en az %1$d karakter yazın</string>
+    <string name="adore_rating_need_input">Bir seçenek seçin veya mesaj yazın</string>
+    <string name="adore_rating_email_hint">E-posta (isteğe bağlı, yanıt için)</string>
+    <string name="adore_rating_email_invalid">Lütfen bu e-posta adresini kontrol edin</string>
+    <string name="adore_rating_photos_label">Ekran görüntüsü ekleyin (isteğe bağlı, en fazla %1$d)</string>
+    <string name="adore_rating_add_photo">Fotoğraf ekle</string>
+    <string name="adore_rating_remove_photo">Fotoğrafı kaldır</string>
+    <string name="adore_rating_send">Gönder</string>
+    <string name="adore_rating_sending">Gönderiliyor…</string>
+    <string name="adore_rating_thanks">Geri bildiriminiz için teşekkürler!</string>
+    <string name="adore_rating_send_failed">Gönderilemedi. Bağlantınızı kontrol edip tekrar deneyin.</string>
+    <string name="adore_rating_send_email">Bunun yerine e-postayla gönder</string>
+    <string name="adore_rating_no_mail_app">E-posta uygulaması bulunamadı</string>
+    <string name="adore_rating_email_subject">%1$s geri bildirimi</string>
+    <string name="adore_rating_close">Kapat</string>
+</resources>

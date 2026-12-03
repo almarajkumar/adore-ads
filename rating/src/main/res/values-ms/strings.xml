@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="adore_rating_title">Berapakah penilaian anda untuk %1$s?</string>
+    <string name="adore_rating_tap_star">Ketik bintang untuk menilai</string>
+    <string name="adore_rating_star_1">Sangat teruk</string>
+    <string name="adore_rating_star_2">Teruk</string>
+    <string name="adore_rating_star_3">Sederhana</string>
+    <string name="adore_rating_star_4">Bagus</string>
+    <string name="adore_rating_star_5">Cemerlang!</string>
+    <string name="adore_rating_star_cd">%1$d daripada 5 bintang</string>
+    <string name="adore_rating_rate">Nilai</string>
+    <string name="adore_rating_not_now">Bukan sekarang</string>
+    <string name="adore_rating_feedback_title">Bantu kami menambah baik</string>
+    <string name="adore_rating_feedback_subtitle">Beritahu kami apa yang tidak kena. Ia terus sampai kepada pasukan kami.</string>
+    <string name="adore_rating_your_rating">Penilaian anda: %1$d daripada 5</string>
+    <string name="adore_rating_tags_label">Apa yang boleh diperbaiki?</string>
+    <string name="adore_rating_tag_results">Hasil kelihatan salah</string>
+    <string name="adore_rating_tag_ads">Terlalu banyak iklan</string>
+    <string name="adore_rating_tag_slow">Terlalu perlahan</string>
+    <string name="adore_rating_tag_crash">Ranap atau tersekat</string>
+    <string name="adore_rating_tag_price">Terlalu mahal</string>
+    <string name="adore_rating_tag_other">Lain-lain</string>
+    <string name="adore_rating_message_hint">Beritahu kami lagi (pilihan)</string>
+    <string name="adore_rating_message_min">Sila tulis sekurang-kurangnya %1$d aksara</string>
+    <string name="adore_rating_need_input">Pilih satu pilihan atau tulis mesej</string>
+    <string name="adore_rating_email_hint">E-mel (pilihan, untuk balasan)</string>
+    <string name="adore_rating_email_invalid">Sila semak alamat e-mel ini</string>
+    <string name="adore_rating_photos_label">Tambah tangkapan skrin (pilihan, hingga %1$d)</string>
+    <string name="adore_rating_add_photo">Tambah foto</string>
+    <string name="adore_rating_remove_photo">Buang foto</string>
+    <string name="adore_rating_send">Hantar</string>
+    <string name="adore_rating_sending">Menghantar…</string>
+    <string name="adore_rating_thanks">Terima kasih atas maklum balas anda!</string>
+    <string name="adore_rating_send_failed">Tidak dapat dihantar. Semak sambungan anda dan cuba lagi.</string>
+    <string name="adore_rating_send_email">Hantar melalui e-mel</string>
+    <string name="adore_rating_no_mail_app">Tiada apl e-mel ditemui</string>
+    <string name="adore_rating_email_subject">Maklum balas %1$s</string>
+    <string name="adore_rating_close">Tutup</string>
+</resources>

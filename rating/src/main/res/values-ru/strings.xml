@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="adore_rating_title">Как вы оцените %1$s?</string>
+    <string name="adore_rating_tap_star">Нажмите на звезду, чтобы оценить</string>
+    <string name="adore_rating_star_1">Очень плохо</string>
+    <string name="adore_rating_star_2">Плохо</string>
+    <string name="adore_rating_star_3">Нормально</string>
+    <string name="adore_rating_star_4">Хорошо</string>
+    <string name="adore_rating_star_5">Отлично!</string>
+    <string name="adore_rating_star_cd">%1$d из 5 звёзд</string>
+    <string name="adore_rating_rate">Оценить</string>
+    <string name="adore_rating_not_now">Не сейчас</string>
+    <string name="adore_rating_feedback_title">Помогите нам стать лучше</string>
+    <string name="adore_rating_feedback_subtitle">Расскажите, что пошло не так. Это сразу попадёт к нашей команде.</string>
+    <string name="adore_rating_your_rating">Ваша оценка: %1$d из 5</string>
+    <string name="adore_rating_tags_label">Что можно улучшить?</string>
+    <string name="adore_rating_tag_results">Результаты выглядят неправильно</string>
+    <string name="adore_rating_tag_ads">Слишком много рекламы</string>
+    <string name="adore_rating_tag_slow">Слишком медленно</string>
+    <string name="adore_rating_tag_crash">Вылетает или зависает</string>
+    <string name="adore_rating_tag_price">Слишком дорого</string>
+    <string name="adore_rating_tag_other">Другое</string>
+    <string name="adore_rating_message_hint">Расскажите подробнее (необязательно)</string>
+    <string name="adore_rating_message_min">Напишите не менее %1$d символов</string>
+    <string name="adore_rating_need_input">Выберите вариант или напишите сообщение</string>
+    <string name="adore_rating_email_hint">Эл. почта (необязательно, для ответа)</string>
+    <string name="adore_rating_email_invalid">Проверьте адрес эл. почты</string>
+    <string name="adore_rating_photos_label">Добавьте скриншоты (необязательно, до %1$d)</string>
+    <string name="adore_rating_add_photo">Добавить фото</string>
+    <string name="adore_rating_remove_photo">Удалить фото</string>
+    <string name="adore_rating_send">Отправить</string>
+    <string name="adore_rating_sending">Отправка…</string>
+    <string name="adore_rating_thanks">Спасибо за отзыв!</string>
+    <string name="adore_rating_send_failed">Не удалось отправить. Проверьте подключение и повторите попытку.</string>
+    <string name="adore_rating_send_email">Отправить по эл. почте</string>
+    <string name="adore_rating_no_mail_app">Почтовое приложение не найдено</string>
+    <string name="adore_rating_email_subject">Отзыв о %1$s</string>
+    <string name="adore_rating_close">Закрыть</string>
+</resources>

@@ -7,11 +7,19 @@ All modules publish to GitHub Packages as `com.adoreapps.ai:<module>:<version>`.
 | `ads-nextgen` | **1.0.73** | AdMob Next-Gen SDK library (Kotlin internals, Java API) |
 | `ads-core` | **1.0.25** | SDK-neutral config, placements, analytics and full-screen ad state (pulled in by `ads-nextgen`) |
 | `auto-ads` | **1.0.24** | Automatic full-screen ads on screen transitions (`AutoAds`) |
+| `rating` | **1.0.0** | Rating prompt (Play in-app review or star dialog) and in-app feedback screen with photos |
 | `ads` | **1.5.48** | Legacy GMA SDK library |
 
 Apps currently on these: PicsBuddy, FunSwap and Taswee use `ads-nextgen:1.0.73` and `auto-ads:1.0.23`.
 
 ---
+
+## rating 1.0.0 — 2026-12-03
+
+- **New module.** Rating prompt for the apps, in the shape of the Apero rate module Sosiee uses, but it decides *when* itself: successes, sessions, hours since install, cooldown, a lifetime cap, once per session, and never again after the user rated or sent feedback. All of it is set by one Remote Config JSON and off by default.
+- Mode `card` shows Google Play's review card with no question first (Google's rules); mode `stars` shows a star dialog, sends happy users to the Play Store page (or the card, after the dialog has closed) and the others to the feedback screen.
+- Feedback screen: option chips, message, optional email, up to 3 photos (shrunk to 1600 px JPEG, EXIF removed). Sent through the app's `FeedbackSender`; on failure it offers any mail app with the photos attached.
+- No ads or Firebase dependency: the app supplies its ad / paywall check (`ShowGate`), analytics sink and sender. English plus 20 languages. Guide: `docs/INTEGRATION-RATING.md`; demo: `sampleapp-rating`.
 
 ## auto-ads 1.0.24 — 2026-11-27
 

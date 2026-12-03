@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="88dp"
+    android:layout_height="88dp"
+    android:layout_marginStart="8dp">
+
+    <ImageView
+        android:id="@+id/adore_rating_photo"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:importantForAccessibility="no"
+        android:scaleType="centerCrop" />
+
+    <ImageButton
+        android:id="@+id/adore_rating_photo_remove"
+        android:layout_width="28dp"
+        android:layout_height="28dp"
+        android:layout_gravity="top|end"
+        android:layout_margin="4dp"
+        android:background="@drawable/adore_rating_bg_remove"
+        android:contentDescription="@string/adore_rating_remove_photo"
+        android:padding="4dp"
+        android:scaleType="fitCenter"
+        android:src="@drawable/adore_rating_ic_remove" />
+</FrameLayout>

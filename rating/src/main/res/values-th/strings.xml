@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="adore_rating_title">คุณให้คะแนน %1$s เท่าไร</string>
+    <string name="adore_rating_tap_star">แตะดาวเพื่อให้คะแนน</string>
+    <string name="adore_rating_star_1">แย่มาก</string>
+    <string name="adore_rating_star_2">แย่</string>
+    <string name="adore_rating_star_3">พอใช้</string>
+    <string name="adore_rating_star_4">ดี</string>
+    <string name="adore_rating_star_5">ยอดเยี่ยม!</string>
+    <string name="adore_rating_star_cd">%1$d จาก 5 ดาว</string>
+    <string name="adore_rating_rate">ให้คะแนน</string>
+    <string name="adore_rating_not_now">ไว้ทีหลัง</string>
+    <string name="adore_rating_feedback_title">ช่วยเราปรับปรุง</string>
+    <string name="adore_rating_feedback_subtitle">บอกเราว่าเกิดปัญหาอะไร ข้อความจะส่งถึงทีมของเราโดยตรง</string>
+    <string name="adore_rating_your_rating">คะแนนของคุณ: %1$d จาก 5</string>
+    <string name="adore_rating_tags_label">อะไรที่ควรปรับปรุง</string>
+    <string name="adore_rating_tag_results">ผลลัพธ์ดูไม่ถูกต้อง</string>
+    <string name="adore_rating_tag_ads">โฆษณาเยอะเกินไป</string>
+    <string name="adore_rating_tag_slow">ช้าเกินไป</string>
+    <string name="adore_rating_tag_crash">แอปค้างหรือปิดเอง</string>
+    <string name="adore_rating_tag_price">แพงเกินไป</string>
+    <string name="adore_rating_tag_other">อื่นๆ</string>
+    <string name="adore_rating_message_hint">บอกเราเพิ่มเติม (ไม่บังคับ)</string>
+    <string name="adore_rating_message_min">กรุณาเขียนอย่างน้อย %1$d ตัวอักษร</string>
+    <string name="adore_rating_need_input">เลือกตัวเลือกหรือเขียนข้อความ</string>
+    <string name="adore_rating_email_hint">อีเมล (ไม่บังคับ สำหรับการตอบกลับ)</string>
+    <string name="adore_rating_email_invalid">กรุณาตรวจสอบอีเมลนี้</string>
+    <string name="adore_rating_photos_label">เพิ่มภาพหน้าจอ (ไม่บังคับ สูงสุด %1$d ภาพ)</string>
+    <string name="adore_rating_add_photo">เพิ่มรูปภาพ</string>
+    <string name="adore_rating_remove_photo">ลบรูปภาพ</string>
+    <string name="adore_rating_send">ส่ง</string>
+    <string name="adore_rating_sending">กำลังส่ง…</string>
+    <string name="adore_rating_thanks">ขอบคุณสำหรับความคิดเห็น!</string>
+    <string name="adore_rating_send_failed">ส่งไม่สำเร็จ ตรวจสอบการเชื่อมต่อแล้วลองอีกครั้ง</string>
+    <string name="adore_rating_send_email">ส่งทางอีเมลแทน</string>
+    <string name="adore_rating_no_mail_app">ไม่พบแอปอีเมล</string>
+    <string name="adore_rating_email_subject">ความคิดเห็นเกี่ยวกับ %1$s</string>
+    <string name="adore_rating_close">ปิด</string>
+</resources>

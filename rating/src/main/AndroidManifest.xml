@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application>
+        <activity
+            android:name="com.adoreapps.ai.rating.FeedbackActivity"
+            android:exported="false"
+            android:theme="@style/Theme.AdoreRating"
+            android:windowSoftInputMode="adjustResize" />
+
+        <!-- Shares the feedback photos with the mail app (email fallback only). -->
+        <provider
+            android:name="com.adoreapps.ai.rating.RatingFileProvider"
+            android:authorities="${applicationId}.adorerating.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/adore_rating_file_paths" />
+        </provider>
+    </application>
+</manifest>

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Feedback screen. Apps can override this style (same name) to match their look. -->
+    <style name="Theme.AdoreRating" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/adore_rating_accent</item>
+        <item name="colorOnPrimary">@color/adore_rating_on_accent</item>
+        <item name="colorSecondary">@color/adore_rating_accent</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+
+    <!-- Star dialog. -->
+    <style name="AdoreRating.Dialog" parent="Theme.Material3.DayNight.Dialog">
+        <item name="colorPrimary">@color/adore_rating_accent</item>
+        <item name="colorOnPrimary">@color/adore_rating_on_accent</item>
+        <item name="android:windowBackground">@drawable/adore_rating_bg_dialog</item>
+        <item name="android:windowMinWidthMajor">80%</item>
+        <item name="android:windowMinWidthMinor">90%</item>
+        <item name="android:windowNoTitle">true</item>
+    </style>
+</resources>

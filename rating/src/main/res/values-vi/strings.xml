@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="adore_rating_title">Bạn đánh giá %1$s thế nào?</string>
+    <string name="adore_rating_tap_star">Chạm vào ngôi sao để đánh giá</string>
+    <string name="adore_rating_star_1">Rất tệ</string>
+    <string name="adore_rating_star_2">Tệ</string>
+    <string name="adore_rating_star_3">Tạm được</string>
+    <string name="adore_rating_star_4">Tốt</string>
+    <string name="adore_rating_star_5">Tuyệt vời!</string>
+    <string name="adore_rating_star_cd">%1$d trên 5 sao</string>
+    <string name="adore_rating_rate">Đánh giá</string>
+    <string name="adore_rating_not_now">Để sau</string>
+    <string name="adore_rating_feedback_title">Giúp chúng tôi cải thiện</string>
+    <string name="adore_rating_feedback_subtitle">Hãy cho chúng tôi biết điều gì chưa ổn. Ý kiến sẽ đến thẳng đội ngũ của chúng tôi.</string>
+    <string name="adore_rating_your_rating">Đánh giá của bạn: %1$d trên 5</string>
+    <string name="adore_rating_tags_label">Điều gì có thể tốt hơn?</string>
+    <string name="adore_rating_tag_results">Kết quả trông không đúng</string>
+    <string name="adore_rating_tag_ads">Quá nhiều quảng cáo</string>
+    <string name="adore_rating_tag_slow">Quá chậm</string>
+    <string name="adore_rating_tag_crash">Bị văng hoặc treo</string>
+    <string name="adore_rating_tag_price">Quá đắt</string>
+    <string name="adore_rating_tag_other">Vấn đề khác</string>
+    <string name="adore_rating_message_hint">Kể thêm cho chúng tôi (không bắt buộc)</string>
+    <string name="adore_rating_message_min">Vui lòng viết ít nhất %1$d ký tự</string>
+    <string name="adore_rating_need_input">Chọn một mục hoặc viết tin nhắn</string>
+    <string name="adore_rating_email_hint">Email (không bắt buộc, để phản hồi)</string>
+    <string name="adore_rating_email_invalid">Vui lòng kiểm tra địa chỉ email này</string>
+    <string name="adore_rating_photos_label">Thêm ảnh chụp màn hình (không bắt buộc, tối đa %1$d)</string>
+    <string name="adore_rating_add_photo">Thêm ảnh</string>
+    <string name="adore_rating_remove_photo">Xóa ảnh</string>
+    <string name="adore_rating_send">Gửi</string>
+    <string name="adore_rating_sending">Đang gửi…</string>
+    <string name="adore_rating_thanks">Cảm ơn bạn đã góp ý!</string>
+    <string name="adore_rating_send_failed">Không gửi được. Hãy kiểm tra kết nối và thử lại.</string>
+    <string name="adore_rating_send_email">Gửi qua email</string>
+    <string name="adore_rating_no_mail_app">Không tìm thấy ứng dụng email</string>
+    <string name="adore_rating_email_subject">Góp ý về %1$s</string>
+    <string name="adore_rating_close">Đóng</string>
+</resources>

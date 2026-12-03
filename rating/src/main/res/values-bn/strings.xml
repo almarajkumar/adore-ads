@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="adore_rating_title">আপনি %1$s-কে কত রেটিং দেবেন?</string>
+    <string name="adore_rating_tap_star">রেটিং দিতে একটি তারায় ট্যাপ করুন</string>
+    <string name="adore_rating_star_1">খুব খারাপ</string>
+    <string name="adore_rating_star_2">খারাপ</string>
+    <string name="adore_rating_star_3">মোটামুটি</string>
+    <string name="adore_rating_star_4">ভালো</string>
+    <string name="adore_rating_star_5">অসাধারণ!</string>
+    <string name="adore_rating_star_cd">5-এর মধ্যে %1$d তারা</string>
+    <string name="adore_rating_rate">রেটিং দিন</string>
+    <string name="adore_rating_not_now">এখন নয়</string>
+    <string name="adore_rating_feedback_title">আমাদের উন্নতিতে সাহায্য করুন</string>
+    <string name="adore_rating_feedback_subtitle">কী ভুল হয়েছে আমাদের জানান। এটি সরাসরি আমাদের টিমের কাছে যায়।</string>
+    <string name="adore_rating_your_rating">আপনার রেটিং: 5-এর মধ্যে %1$d</string>
+    <string name="adore_rating_tags_label">কী আরও ভালো হতে পারে?</string>
+    <string name="adore_rating_tag_results">ফলাফল ভুল দেখাচ্ছে</string>
+    <string name="adore_rating_tag_ads">খুব বেশি বিজ্ঞাপন</string>
+    <string name="adore_rating_tag_slow">খুব ধীর</string>
+    <string name="adore_rating_tag_crash">ক্র্যাশ বা আটকে যায়</string>
+    <string name="adore_rating_tag_price">খুব ব্যয়বহুল</string>
+    <string name="adore_rating_tag_other">অন্য কিছু</string>
+    <string name="adore_rating_message_hint">আরও বলুন (ঐচ্ছিক)</string>
+    <string name="adore_rating_message_min">অনুগ্রহ করে কমপক্ষে %1$dটি অক্ষর লিখুন</string>
+    <string name="adore_rating_need_input">একটি বিকল্প বেছে নিন বা একটি বার্তা লিখুন</string>
+    <string name="adore_rating_email_hint">ইমেল (ঐচ্ছিক, উত্তরের জন্য)</string>
+    <string name="adore_rating_email_invalid">অনুগ্রহ করে এই ইমেল ঠিকানাটি দেখুন</string>
+    <string name="adore_rating_photos_label">স্ক্রিনশট যোগ করুন (ঐচ্ছিক, %1$dটি পর্যন্ত)</string>
+    <string name="adore_rating_add_photo">ছবি যোগ করুন</string>
+    <string name="adore_rating_remove_photo">ছবি সরান</string>
+    <string name="adore_rating_send">পাঠান</string>
+    <string name="adore_rating_sending">পাঠানো হচ্ছে…</string>
+    <string name="adore_rating_thanks">আপনার মতামতের জন্য ধন্যবাদ!</string>
+    <string name="adore_rating_send_failed">পাঠানো যায়নি। সংযোগ পরীক্ষা করে আবার চেষ্টা করুন।</string>
+    <string name="adore_rating_send_email">এর বদলে ইমেলে পাঠান</string>
+    <string name="adore_rating_no_mail_app">কোনো ইমেল অ্যাপ পাওয়া যায়নি</string>
+    <string name="adore_rating_email_subject">%1$s মতামত</string>
+    <string name="adore_rating_close">বন্ধ করুন</string>
+</resources>
