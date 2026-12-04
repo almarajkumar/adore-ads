@@ -57,7 +57,7 @@ implementation 'com.adoreapps.ai:ads:1.5.48'
 implementation 'com.adoreapps.ai:ads-nextgen:1.0.73'
 implementation 'com.adoreapps.ai:auto-ads:1.0.24'   // optional
 // rating prompt + feedback screen (see docs/INTEGRATION-RATING.md)
-implementation 'com.adoreapps.ai:rating:1.0.2'
+implementation 'com.adoreapps.ai:rating:1.0.3'
 ```
 
 ## Quick Start

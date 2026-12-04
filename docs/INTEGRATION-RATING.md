@@ -10,7 +10,7 @@ backend call.
 Same GitHub Packages repository as the ads modules:
 
 ```groovy
-implementation 'com.adoreapps.ai:rating:1.0.2'
+implementation 'com.adoreapps.ai:rating:1.0.3'
 ```
 
 ## 2. Initialise in `Application.onCreate`
@@ -53,6 +53,7 @@ AdoreRating.setConfigJson(remoteConfig.getString("rate_prompt_config"));
 | `max_prompts` | `3` | Prompts ever, per device |
 | `show_delay_ms` | `800` | Wait after the trigger so the screen settles |
 | `stars_to_store` | `4` | Stars mode: this many stars or more counts as happy |
+| `default_stars` | — | Stars mode: stars already selected when the dialog opens (0-5); absent = the app's `setDefaultStars` |
 | `happy_action` | `"store_page"` | Stars mode, happy users: `"store_page"` or `"card"` |
 | `stop_after_feedback` | `true` | No more prompts once the user sent feedback |
 | `star_texts` | — | Five texts shown under 1..5 stars (blank = built-in) |

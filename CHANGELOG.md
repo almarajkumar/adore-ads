@@ -7,12 +7,16 @@ All modules publish to GitHub Packages as `com.adoreapps.ai:<module>:<version>`.
 | `ads-nextgen` | **1.0.73** | AdMob Next-Gen SDK library (Kotlin internals, Java API) |
 | `ads-core` | **1.0.25** | SDK-neutral config, placements, analytics and full-screen ad state (pulled in by `ads-nextgen`) |
 | `auto-ads` | **1.0.24** | Automatic full-screen ads on screen transitions (`AutoAds`) |
-| `rating` | **1.0.2** | Rating prompt (Play in-app review or star dialog) and in-app feedback screen with photos |
+| `rating` | **1.0.3** | Rating prompt (Play in-app review or star dialog) and in-app feedback screen with photos |
 | `ads` | **1.5.48** | Legacy GMA SDK library |
 
 Apps currently on these: PicsBuddy, FunSwap and Taswee use `ads-nextgen:1.0.73` and `auto-ads:1.0.23`.
 
 ---
+
+## rating 1.0.3 — 2026-12-04
+
+- Remote Config `default_stars` (0-5): the stars already selected when the stars dialog opens. Overrides the app's `setDefaultStars`; absent = the app's value; 0 = none.
 
 ## rating 1.0.2 — 2026-12-03
 

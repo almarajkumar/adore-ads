@@ -28,6 +28,7 @@ import java.util.List;
  *   "max_prompts": 3,                // prompts ever, per device
  *   "show_delay_ms": 800,            // wait after the trigger, so the screen settles
  *   "stars_to_store": 4,             // stars mode: this many stars or more = happy
+ *   "default_stars": 5,              // stars mode: stars already selected on open (0-5; absent = the app's setDefaultStars)
  *   "happy_action": "store_page",    // stars mode, happy users: "store_page" or "card"
  *   "stop_after_feedback": true,     // no more prompts after the user sent feedback
  *   "star_texts": ["", "", "", "", ""],   // optional text under 1..5 stars
@@ -54,6 +55,8 @@ public final class RatingRules {
     public final int maxPrompts;
     public final long showDelayMs;
     public final int starsToStore;
+    /** Stars selected when the dialog opens, 0-5; -1 when Remote Config doesn't say (the app's setDefaultStars). */
+    public final int defaultStars;
     @NonNull public final String happyAction;
     public final boolean stopAfterFeedback;
     /** Five entries (1..5 stars) or empty; an empty entry falls back to the built-in text. */
@@ -75,6 +78,7 @@ public final class RatingRules {
         maxPrompts = clamp(o.optInt("max_prompts", 3), 0, 1000);
         showDelayMs = clamp(o.optInt("show_delay_ms", 800), 0, 10_000);
         starsToStore = clamp(o.optInt("stars_to_store", 4), 1, 5);
+        defaultStars = o.has("default_stars") ? clamp(o.optInt("default_stars", 0), 0, 5) : -1;
         happyAction = HAPPY_CARD.equals(o.optString("happy_action", HAPPY_STORE_PAGE)) ? HAPPY_CARD : HAPPY_STORE_PAGE;
         stopAfterFeedback = o.optBoolean("stop_after_feedback", true);
         List<String> st = strings(o.optJSONArray("star_texts"), true);

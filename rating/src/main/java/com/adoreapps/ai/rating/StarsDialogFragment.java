@@ -79,8 +79,10 @@ public final class StarsDialogFragment extends DialogFragment {
         v.findViewById(R.id.adore_rating_not_now).setOnClickListener(x -> dismissAsCancelled());
         rate.setOnClickListener(x -> submit());
         // Preset stars (RatingConfig.setDefaultStars) on a fresh dialog; kept stars after a rotation.
-        if (stars == 0 && savedInstanceState == null && r != null && r.config.defaultStars > 0) {
-            stars = r.config.defaultStars;
+        // Remote Config's default_stars wins over the app's setDefaultStars (0 there = none).
+        int preset = r == null ? 0 : (r.rules.defaultStars >= 0 ? r.rules.defaultStars : r.config.defaultStars);
+        if (stars == 0 && savedInstanceState == null && preset > 0) {
+            stars = preset;
         }
         if (stars > 0) select(stars, false);
         else bind(v, 0);
