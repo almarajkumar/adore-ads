@@ -325,7 +325,14 @@ afterEvaluate {
                 //   placement listener still gets ad_click). Each placement's view_event / click_event
                 //   from its config is logged on its impression / click for banner, native,
                 //   interstitial and rewarded placements (before, only picture-in-picture did).
-                version = '1.0.73'
+                // 1.0.74 — Analytics: ad revenue reaches Firebase exactly once per impression, through the
+                //   automatic ad_impression the GMA SDK logs via the AdMob <-> Firebase link. 1.0.67-1.0.73 also
+                //   logged a manual ad_impression WITH value on every onAdPaid, doubling GA4 ad revenue and the
+                //   Google Ads conversion value. Removed. The SDK's own impression goes to Firebase as
+                //   ad_impression_placement (listener still gets ad_impression); ad_paid, paid_ad_impression and
+                //   paid_ad_impression_value carry no value/currency in Firebase (revenue / revenue_currency /
+                //   value_micros instead). The placement listener bundle is unchanged.
+                version = '1.0.74'
 
                 pom {
                     name = 'Adore Ads Next-Gen'

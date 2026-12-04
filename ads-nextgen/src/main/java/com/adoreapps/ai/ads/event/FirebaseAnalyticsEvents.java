@@ -210,9 +210,14 @@ public class FirebaseAnalyticsEvents {
         double valueData = value / 1000000.0;
         String currency = currencyCode != null && !currencyCode.isEmpty() ? currencyCode : "USD";
 
+        // Ad revenue must reach Firebase exactly ONCE per impression: the automatic ad_impression the
+        // Google Mobile Ads SDK logs through the AdMob <-> Firebase link. GA4 "Total ad revenue" and
+        // Google Ads read value/currency, so these custom events carry the amount under other keys
+        // (for BigQuery/BI only). Never put value/currency here and never log a manual ad_impression:
+        // that doubled GA4 ad revenue in 1.0.67-1.0.73.
         Bundle params = new Bundle();
-        params.putDouble("value", valueData);
-        params.putString("currency", currency);
+        params.putDouble("revenue", valueData);
+        params.putString("revenue_currency", currency);
         params.putInt("precision", precision);
         params.putString("adunitid", adUnitId);
         params.putString("network", network);
@@ -224,13 +229,6 @@ public class FirebaseAnalyticsEvents {
 
         { FirebaseAnalytics __fa = firebaseSafe(); if (__fa != null) __fa.logEvent("paid_ad_impression_value", params); }
         { FirebaseAnalytics __fa = firebaseSafe(); if (__fa != null) __fa.logEvent("paid_ad_impression", params); }
-        // GA4/Google Ads standard ad-revenue event (value + currency + ad_platform/source/format),
-        // which Ads reads for ad_impression value — the custom events above aren't the standard one.
-        { FirebaseAnalytics __fa = firebaseSafe(); if (__fa != null) {
-            Bundle ga = new Bundle(params);
-            ga.putString(FirebaseAnalytics.Param.AD_UNIT_NAME, adUnitId);
-            __fa.logEvent(FirebaseAnalytics.Event.AD_IMPRESSION, ga);
-        } }
 
         Bundle fbParams = new Bundle();
         fbParams.putString(AppEventsConstants.EVENT_PARAM_CURRENCY, currency);
@@ -410,7 +408,8 @@ public class FirebaseAnalyticsEvents {
         public static final String WASTED        = "ad_wasted";         // filled, never shown
         // Impression-level ad revenue, routed through the placement choke point so a single
         // listener sees earnings with the placement attached. The sink's onAdPaid still fires
-        // independently (Firebase ad_impression value + attribution SDKs) — this is additive.
+        // independently (paid_ad_impression) — this is additive. In Firebase neither carries
+        // value/currency: only the automatic ad_impression may (see firebaseParams).
         public static final String PAID          = "ad_paid";           // revenue reported
         private AdEvent() {}
     }
@@ -462,11 +461,14 @@ public class FirebaseAnalyticsEvents {
         params.putString("ad_unit_id", adUnitId != null ? adUnitId : "unknown");
         params.putString("ad_platform", AD_PLATFORM_ADMOB);
         FirebaseAnalytics fa = FirebaseAnalytics.getInstance(c);
-        fa.logEvent(firebaseName(eventName), params);
+        // Firebase gets a copy without value/currency on ad_paid; the listener below still gets the
+        // full bundle (value_micros + currency feed the backend P&L and the Taichi events).
+        Bundle fbParams = firebaseParams(eventName, params);
+        fa.logEvent(firebaseName(eventName), fbParams);
         // The placement's own view / click event from its config (e.g. home_ad_banner_view,
         // home_ad_banner_click): logged on its impression / click, with the same parameters.
         String custom = customEventName(eventName, placementKey, adFormat);
-        if (custom != null) fa.logEvent(custom, params);
+        if (custom != null) fa.logEvent(custom, fbParams);
 
         // Tee to the host app, if it registered a listener. Every placement-aware ad event in the
         // SDK passes through here, so one listener sees the whole funnel — request, fill, cache
@@ -496,7 +498,29 @@ public class FirebaseAnalyticsEvents {
      * placement listener (and so the host's own backend) still receives {@code ad_click}.
      */
     static String firebaseName(String eventName) {
-        return AdEvent.CLICK.equals(eventName) ? "ad_clicked" : eventName;
+        if (AdEvent.CLICK.equals(eventName)) return "ad_clicked";
+        // ad_impression belongs to the Google Mobile Ads SDK: it logs it automatically, with the
+        // revenue, through the AdMob <-> Firebase link. Ad revenue (and the impression count) must be
+        // logged exactly once, so our own impression goes to Firebase under another name. The
+        // listener still receives ad_impression.
+        if (AdEvent.IMPRESSION.equals(eventName)) return "ad_impression_placement";
+        return eventName;
+    }
+
+    /**
+     * The Firebase copy of a placement event. For {@code ad_paid}: no {@code value} / {@code currency}
+     * (only the automatic ad_impression may carry ad revenue, or GA4 and Google Ads count it twice);
+     * the currency moves to {@code revenue_currency}, and {@code value_micros} stays for BigQuery.
+     * Every other event is passed through unchanged.
+     */
+    static Bundle firebaseParams(String eventName, Bundle params) {
+        if (!AdEvent.PAID.equals(eventName)) return params;
+        Bundle b = new Bundle(params);
+        b.remove("value");
+        String currency = b.getString("currency");
+        b.remove("currency");
+        if (currency != null) b.putString("revenue_currency", currency);
+        return b;
     }
 
     /** Custom event names Firebase accepts: letter first, then letters / digits / _, max 40. */

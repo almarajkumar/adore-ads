@@ -296,7 +296,7 @@ object AppOpenAdManager : Application.ActivityLifecycleCallbacks, DefaultLifecyc
             }
 
             override fun onAdPaid(adValue: AdValue) {
-                // Impression-level ad revenue → sink (Firebase ad_impression value + attribution).
+                // Impression-level ad revenue → sink (paid_ad_impression, no value: the automatic ad_impression carries the revenue).
                 AdAnalytics.sink().onAdPaid(
                     ctx,
                     AdImpressionEvent.Builder()
