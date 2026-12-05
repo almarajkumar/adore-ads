@@ -10,6 +10,8 @@ import com.adoreapps.ai.ads.AdoreAds
 import com.adoreapps.ai.ads.billing.PurchaseManager
 import com.adoreapps.ai.ads.consent.ConsentManager
 import com.adoreapps.ai.ads.core.NetworkUtils
+import com.adoreapps.ai.ads.event.AdType
+import com.adoreapps.ai.ads.event.FirebaseAnalyticsEvents
 import com.adoreapps.ai.ads.settings.AdConstants
 import com.google.android.libraries.ads.mobile.sdk.common.AdLoadCallback
 import com.google.android.libraries.ads.mobile.sdk.common.AdRequest
@@ -108,6 +110,32 @@ object DefaultAdPool {
 
     private fun activity(): Activity? = activityRef?.get()
 
+    // ---------------- REPORTING ----------------
+    // Pool loads are logged under their own placement key, so the pool's requests and fills show up
+    // next to the placements it backs. Before, they were logged nowhere: AdMob showed ~39k requests
+    // on PicsBuddy's default native unit in five days while the per-placement data showed ~5.6k.
+
+    /** Placement key the pool's own loads are logged under. */
+    const val POOL_PLACEMENT = "default_pool"
+
+    private fun logPoolRequest(activity: Activity, adId: String, type: AdType) = runCatching {
+        FirebaseAnalyticsEvents.getInstance().logRequest(activity.applicationContext, POOL_PLACEMENT, adId, type)
+    }
+
+    private fun logPoolLoaded(activity: Activity, adId: String, type: AdType, startMs: Long) = runCatching {
+        FirebaseAnalyticsEvents.getInstance().logLoadSuccess(
+            activity.applicationContext, POOL_PLACEMENT, adId, type, System.currentTimeMillis() - startMs,
+        )
+    }
+
+    private fun logPoolFailed(activity: Activity, adId: String, type: AdType, error: LoadAdError, startMs: Long) = runCatching {
+        FirebaseAnalyticsEvents.getInstance().logLoadFailed(
+            activity.applicationContext, POOL_PLACEMENT, adId, type,
+            -1, "${error.code.name}: ${error.message ?: "load failed"}",
+            System.currentTimeMillis() - startMs,
+        )
+    }
+
     private fun resolveId(realId: String?, testId: String): String {
         val cfg = AdoreAds.getInstance().getConfig()
         return if (cfg != null && cfg.isUseTestAdIds) testId else (realId ?: "")
@@ -129,12 +157,15 @@ object DefaultAdPool {
         if (adId.isEmpty()) { Log.w("AdsDebug", "[pool-native] skip — no default ad id"); return }
         nativeLoading = true
         Log.d("AdsDebug", "[pool-native] START unit=$adId (cache ${cachedNative.size}/${AdConstants.POOL_MAX_CACHE_SIZE})")
+        val loadStartMs = System.currentTimeMillis()
+        logPoolRequest(activity, adId, AdType.NATIVE)
 
         MobileAdsInitializer.runWhenReady {
         NativeAdLoader.load(
             NativeAdRequest.Builder(adId, listOf(NativeAd.NativeAdType.NATIVE)).build(),
             object : NativeAdLoaderCallback {
                 override fun onNativeAdLoaded(nativeAd: NativeAd) {
+                    logPoolLoaded(activity, adId, AdType.NATIVE, loadStartMs)
                     synchronized(DefaultAdPool) {
                         cachedNative.add(Holder(nativeAd))
                         nativeLoading = false
@@ -145,6 +176,7 @@ object DefaultAdPool {
                 }
 
                 override fun onAdFailedToLoad(adError: LoadAdError) {
+                    logPoolFailed(activity, adId, AdType.NATIVE, adError, loadStartMs)
                     synchronized(DefaultAdPool) { nativeLoading = false }
                     Log.w("AdsDebug", "[pool-native] FAILED unit=$adId: ${adError.code.name}: ${adError.message}")
                     scheduleRetry(nativeRetry++) { activity()?.let { preloadNative(it) } }
@@ -212,12 +244,15 @@ object DefaultAdPool {
         if (adId.isEmpty()) { Log.w("AdsDebug", "[pool-inter] skip — no default ad id"); return }
         interstitialLoading = true
         Log.d("AdsDebug", "[pool-inter] START unit=$adId (cache ${cachedInterstitial.size}/${AdConstants.POOL_MAX_CACHE_SIZE})")
+        val loadStartMs = System.currentTimeMillis()
+        logPoolRequest(activity, adId, AdType.INTERSTITIAL)
 
         MobileAdsInitializer.runWhenReady {
         InterstitialAd.load(
             AdRequest.Builder(adId).build(),
             object : AdLoadCallback<InterstitialAd> {
                 override fun onAdLoaded(ad: InterstitialAd) {
+                    logPoolLoaded(activity, adId, AdType.INTERSTITIAL, loadStartMs)
                     synchronized(DefaultAdPool) {
                         cachedInterstitial.add(Holder(ad))
                         interstitialLoading = false
@@ -228,6 +263,7 @@ object DefaultAdPool {
                 }
 
                 override fun onAdFailedToLoad(adError: LoadAdError) {
+                    logPoolFailed(activity, adId, AdType.INTERSTITIAL, adError, loadStartMs)
                     synchronized(DefaultAdPool) { interstitialLoading = false }
                     Log.w("AdsDebug", "[pool-inter] FAILED unit=$adId: ${adError.code.name}: ${adError.message}")
                     scheduleRetry(interstitialRetry++) { activity()?.let { preloadInterstitial(it) } }
@@ -274,12 +310,15 @@ object DefaultAdPool {
         if (adId.isEmpty()) { Log.w("AdsDebug", "[pool-reward] skip — no default ad id"); return }
         rewardLoading = true
         Log.d("AdsDebug", "[pool-reward] START unit=$adId (cache ${cachedReward.size}/${AdConstants.POOL_MAX_CACHE_SIZE})")
+        val loadStartMs = System.currentTimeMillis()
+        logPoolRequest(activity, adId, AdType.REWARDED)
 
         MobileAdsInitializer.runWhenReady {
         RewardedAd.load(
             AdRequest.Builder(adId).build(),
             object : AdLoadCallback<RewardedAd> {
                 override fun onAdLoaded(ad: RewardedAd) {
+                    logPoolLoaded(activity, adId, AdType.REWARDED, loadStartMs)
                     synchronized(DefaultAdPool) {
                         cachedReward.add(Holder(ad))
                         rewardLoading = false
@@ -290,6 +329,7 @@ object DefaultAdPool {
                 }
 
                 override fun onAdFailedToLoad(adError: LoadAdError) {
+                    logPoolFailed(activity, adId, AdType.REWARDED, adError, loadStartMs)
                     synchronized(DefaultAdPool) { rewardLoading = false }
                     Log.w("AdsDebug", "[pool-reward] FAILED unit=$adId: ${adError.code.name}: ${adError.message}")
                     scheduleRetry(rewardRetry++) { activity()?.let { preloadReward(it) } }

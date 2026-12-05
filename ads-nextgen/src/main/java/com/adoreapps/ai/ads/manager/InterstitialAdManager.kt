@@ -371,11 +371,15 @@ object InterstitialAdManager {
         val pooled = DefaultAdPool.consumeDefaultInterstitialAd(activity)
         if (pooled != null) {
             Log.d("AdsDebug", "[inter] $placementKey give-up — using DefaultAdPool")
+            // Report the pool's real ad unit: with "" its show, impression and revenue landed on no
+            // unit at all and could not be matched to AdMob's default_interstitial unit.
+            val poolUnit = com.adoreapps.ai.ads.AdoreAds.getInstance().getConfig()
+                ?.defaultInterstitialAdId.orEmpty()
             FirebaseAnalyticsEvents.getInstance()
-                .logFallbackUsed(ctx, placementKey, "", AdType.INTERSTITIAL, "default_pool")
+                .logFallbackUsed(ctx, placementKey, poolUnit, AdType.INTERSTITIAL, "default_pool")
             mainHandler.post {
                 callback?.onResultInterstitialAd(ApInterstitialAd(pooled))
-                showOnMain(activity, pooled, placementKey, "", adFinished, callback, preShowDelayMs)
+                showOnMain(activity, pooled, placementKey, poolUnit, adFinished, callback, preShowDelayMs)
             }
             return
         }

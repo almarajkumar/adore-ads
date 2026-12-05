@@ -4,15 +4,31 @@ All modules publish to GitHub Packages as `com.adoreapps.ai:<module>:<version>`.
 
 | Module | Version | What it is |
 |---|---|---|
-| `ads-nextgen` | **1.0.73** | AdMob Next-Gen SDK library (Kotlin internals, Java API) |
+| `ads-nextgen` | **1.0.75** | AdMob Next-Gen SDK library (Kotlin internals, Java API) |
 | `ads-core` | **1.0.25** | SDK-neutral config, placements, analytics and full-screen ad state (pulled in by `ads-nextgen`) |
 | `auto-ads` | **1.0.24** | Automatic full-screen ads on screen transitions (`AutoAds`) |
 | `rating` | **1.0.3** | Rating prompt (Play in-app review or star dialog) and in-app feedback screen with photos |
 | `ads` | **1.5.48** | Legacy GMA SDK library |
 
-Apps currently on these: PicsBuddy, FunSwap and Taswee use `ads-nextgen:1.0.73` and `auto-ads:1.0.23`.
+Apps currently on these: PicsBuddy uses `ads-nextgen:1.0.74`; FunSwap and Taswee use `ads-nextgen:1.0.73`. All use `auto-ads:1.0.23`.
 
 ---
+
+## ads-nextgen 1.0.75 — 2026-12-06
+
+House-ad (default pool) reporting, so per-placement revenue matches AdMob.
+
+- **Carousel default-first native:** it now reports its impression, click and revenue. Before, it reported only "shown". On PicsBuddy (gallery and face swap carousels), about 18k AdMob impressions on the default native unit in five days never reached the app's listener.
+- **Waterfall-exhausted native fallback:** the placement now gets its own pool ad (consumed), instead of one ad shared by every slot that fell back for up to 55 minutes.
+- **Pool loads are logged** as placement `default_pool` (`ad_request`, `ad_load_success`, `ad_load_failed`) with the default unit, for native, interstitial and rewarded pools.
+- **Interstitial pool fallback:** it reports the default interstitial unit instead of `""`.
+
+## ads-nextgen 1.0.74 — 2026-12-04
+
+- Ad revenue reaches Firebase exactly once per impression, through the automatic `ad_impression` the GMA SDK logs via the AdMob ↔ Firebase link.
+- 1.0.67–1.0.73 also logged a manual `ad_impression` with value on every paid event, which doubled GA4 ad revenue and the Google Ads conversion value. That event is removed.
+- The SDK's own impression goes to Firebase as `ad_impression_placement`; the placement listener still gets `ad_impression`.
+- `ad_paid`, `paid_ad_impression` and `paid_ad_impression_value` carry no value or currency in Firebase.
 
 ## rating 1.0.3 — 2026-12-04
 

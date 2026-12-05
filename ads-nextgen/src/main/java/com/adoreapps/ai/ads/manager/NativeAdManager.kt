@@ -1108,6 +1108,12 @@ object NativeAdManager {
             FirebaseAnalyticsEvents.getInstance().logFallbackUsed(
                 ctx, placementKey, houseUnitId(), AdType.NATIVE, "carousel_default_first",
             )
+            // Impression / click / revenue reporting, as for every other native. Without it the
+            // default-first ad was counted as shown but never reported an impression or its
+            // revenue: on PicsBuddy (gallery + face swap carousels) AdMob counted ~18k impressions
+            // in five days on the default unit that the backend never saw.
+            attachNativeEvents(defaultAd, ctx, placementKey, houseUnitId(),
+                java.util.concurrent.atomic.AtomicReference(null))
             buildCarousel(activity, container, adLayoutId, listOf(defaultAd), placement, placementKey, tag, lifecycleOwner, shimmer, true)
         } else {
             showShimmer(shimmer)
@@ -1799,7 +1805,11 @@ object NativeAdManager {
             // end of a waterfall is invisible in logcat, and "no ad on screen" can't be told apart
             // from "house ad served" or "pool refused to serve".
             Log.d("AdsDebug", "[native] $placementKey waterfall exhausted after ${ids.size} unit(s) — trying default pool")
-            val pooled = DefaultAdPool.getDefaultNativeAd(activity)
+            // Consuming: each slot gets its own pool ad. The shared (non-consuming) serve handed one
+            // NativeAd to every slot that fell back for up to 55 minutes — the same ad in several
+            // views, one impression callback for all of them, and the carousel default-first path
+            // consuming that same object out from under it.
+            val pooled = DefaultAdPool.consumeDefaultNativeAd(activity)
             if (pooled != null) {
                 val pooledAd = pooled.ads
                 Log.d("AdsDebug", "[native] $placementKey FALLBACK — serving default pool native")
@@ -1820,10 +1830,8 @@ object NativeAdManager {
                 val poolUnit: String = houseUnitId().ifEmpty { pooled.unitID ?: "" }
                 FirebaseAnalyticsEvents.getInstance()
                     .logShow(poolCtx, placementKey, poolUnit, AdType.NATIVE)
-                // Impression / click / revenue reporting for the pooled ad. The pool hands the
-                // SAME ad to more than one placement (getDefaultNativeAd is non-consuming), and
-                // NativeAd holds a single callback, so the most recent placement to serve it owns
-                // the reporting — totals stay right, per-placement attribution is best-effort.
+                // Impression / click / revenue reporting for the pooled ad (consumed above, so this
+                // placement is its only owner).
                 attachNativeEvents(pooledAd, poolCtx, placementKey, poolUnit,
                     java.util.concurrent.atomic.AtomicReference(callback))
                 mainHandler.post {

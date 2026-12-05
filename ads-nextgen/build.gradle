@@ -332,7 +332,14 @@ afterEvaluate {
                 //   ad_impression_placement (listener still gets ad_impression); ad_paid, paid_ad_impression and
                 //   paid_ad_impression_value carry no value/currency in Firebase (revenue / revenue_currency /
                 //   value_micros instead). The placement listener bundle is unchanged.
-                version = '1.0.74'
+                // 1.0.75 — House-ad (default pool) reporting. The carousel default-first native now reports
+                //   its impression, click and revenue (it reported only "shown": ~18k AdMob impressions on
+                //   PicsBuddy's default native unit in 5 days never reached the app's listener). A native
+                //   placement whose waterfall is exhausted now gets its own pool ad (consumed) instead of one
+                //   ad shared by every falling-back slot. Pool loads are logged as placement "default_pool"
+                //   (request / load success / load failed). The interstitial pool fallback reports the
+                //   default interstitial unit instead of "".
+                version = '1.0.75'
 
                 pom {
                     name = 'Adore Ads Next-Gen'
